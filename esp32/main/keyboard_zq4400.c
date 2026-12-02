@@ -4,13 +4,22 @@
  * Every 5 ms each row is driven low in turn and the columns read; a key that
  * holds a new state for DEBOUNCE_MS counts.  Key-downs go through the layout
  * below and into a queue as Coyote key codes (keyboard_definition.h), the same
- * codes the PicoCalc's keyboard sends.  Shift, Fn and Ctrl are real held
- * modifiers: the matrix sees chords, so they apply while held.
+ * codes the PicoCalc's keyboard sends.  Shift, 2nd, SMBL and Ctrl are real
+ * held modifiers: the matrix sees chords, so they apply while held.  CAPS
+ * latches.
  *
- * THE LAYOUT IS A GUESS from the key positions (keyboard-pcb/keymap.csv),
- * pending the real legends: the four lower rows as QWERTY, the two rows of six
- * at the top left as digits, the cluster at the right as cursor keys.  Fix it
- * in LAYOUT below.
+ * The layout follows the legends on the Sharp ZQ-4400/4450 keymat.  The
+ * keyboard has no number row (the organiser's digits were on the lid's
+ * keypad), so:
+ *
+ *   2nd  + Q..P = 1..0, + A..L = + - * / ^ ( ) = %  (the calculator layer)
+ *   SMBL + Q..P = ! @ # $ % ^ & * ( ), + A..L = ` ~ | \ [ ] { } _,
+ *          + Z..N = ' " < > ? ;
+ *   Shift + , = ;   Shift + . = :   (as printed above those keys)
+ *
+ * The organiser's app keys carry Coyote's function keys: CALENDAR, SCHEDULE,
+ * ANN, TO DO, TEL, MEMO = F1-F6; HOME = Home (the mode menu); ON = Esc;
+ * EXPENSE = Tab; WORLD = Ctrl.  OFF and CALC/CONV are free.
  */
 
 #include <string.h>
@@ -30,34 +39,44 @@
 #define REPEAT_MS    60
 
 /* What a key is, beyond the character it types. */
-enum { K_NONE = 0, K_SHIFT = 0x100, K_FN, K_CTRL };
+enum { K_NONE = 0, K_SHIFT = 0x100, K_FN, K_SYM, K_CTRL, K_CAPS };
 
-/* One switch (SW number from keymap.csv): plain, with Shift, with Fn.
- * 0 in the Shift or Fn column means "same as plain". */
-typedef struct { int plain, shift, fn; } key_def_t;
+/* One switch (SW number from keymap.csv): plain, with Shift, with 2nd, with
+ * SMBL.  0 in a modifier column means "same as plain". */
+typedef struct { int plain, shift, fn, sym; } key_def_t;
 
 static const key_def_t LAYOUT[58] = {
-    /* top-left rows of six: digits; Fn gives F1-F6, Esc, Home, Del, Tab */
-    [1]  = {'1', '!', KEY_F1}, [2]  = {'2', '@', KEY_F2}, [3]  = {'3', '#', KEY_F3},
-    [4]  = {'4', '$', KEY_F4}, [5]  = {'5', '%', KEY_F5}, [6]  = {'6', '^', KEY_F6},
-    [12] = {'7', '&', KEY_ESC}, [13] = {'8', '*', KEY_HOME}, [14] = {'9', '(', KEY_DEL},
-    [15] = {'0', ')', KEY_TAB}, [16] = {'-', '_', 0}, [17] = {'=', '+', 0},
-    /* right-hand cluster */
-    [7]  = {KEY_LEFT, 0, KEY_HOME}, [8] = {KEY_UP, 0, 0}, [18] = {KEY_DOWN, 0, 0},
-    [9]  = {KEY_RIGHT, 0, 0}, [10] = {KEY_BACKSPACE, 0, KEY_DEL},
-    [11] = {KEY_ESC, 0, KEY_HOME},              /* the ember accent key */
-    /* letters */
-    [19] = {'q'}, [20] = {'w'}, [21] = {'e'}, [22] = {'r'}, [23] = {'t'},
-    [24] = {'y'}, [25] = {'u'}, [26] = {'i'}, [27] = {'o'}, [28] = {'p'},
-    [29] = {KEY_BACKSPACE, 0, KEY_DEL},
-    [30] = {'a'}, [31] = {'s'}, [32] = {'d'}, [33] = {'f'}, [34] = {'g'},
-    [35] = {'h'}, [36] = {'j'}, [37] = {'k'}, [38] = {'l'}, [39] = {';', ':', 0},
-    [40] = {'z'}, [41] = {'x'}, [42] = {'c'}, [43] = {'v'}, [44] = {'b'},
-    [45] = {'n'}, [46] = {'m'}, [47] = {',', '<', 0}, [48] = {'.', '>', 0},
-    [49] = {'/', '?', 0}, [50] = {'+', '*', '^'},
-    /* bottom row */
-    [51] = {K_SHIFT}, [52] = {K_FN}, [53] = {K_CTRL}, [54] = {' '},
-    [55] = {'(', '[', 0}, [56] = {')', ']', 0}, [57] = {KEY_ENTER},
+    /* row 1: ON, CALENDAR, SCHEDULE, ANN, TO DO, TEL, the arrow cluster, SEARCH */
+    [1]  = {KEY_ESC},                                       /* ON */
+    [2]  = {KEY_F1}, [3] = {KEY_F2}, [4] = {KEY_F3}, [5] = {KEY_F4}, [6] = {KEY_F5},
+    [7]  = {KEY_LEFT}, [8] = {KEY_UP}, [9] = {KEY_RIGHT},   /* ◁, MARK ▲, ▷ */
+    [10] = {KEY_UP}, [11] = {KEY_DOWN},                     /* SEARCH ▲ ▼ */
+    /* row 2: OFF, MEMO, EXPENSE, WORLD, HOME, CALC/CONV, SECRET ▼ */
+    [12] = {K_NONE},                                        /* OFF: kept for sleep */
+    [13] = {KEY_F6}, [14] = {KEY_TAB}, [15] = {K_CTRL}, [16] = {KEY_HOME},
+    [17] = {K_NONE},                                        /* CALC/CONV: free */
+    [18] = {KEY_DOWN},
+    /* Q..P: 2nd = digits, SMBL = the symbols above them on a PC keyboard */
+    [19] = {'q', 0, '1', '!'}, [20] = {'w', 0, '2', '@'}, [21] = {'e', 0, '3', '#'},
+    [22] = {'r', 0, '4', '$'}, [23] = {'t', 0, '5', '%'}, [24] = {'y', 0, '6', '^'},
+    [25] = {'u', 0, '7', '&'}, [26] = {'i', 0, '8', '*'}, [27] = {'o', 0, '9', '('},
+    [28] = {'p', 0, '0', ')'},
+    [29] = {KEY_BACKSPACE, 0, KEY_DEL},                     /* BS */
+    /* A..L: 2nd = the calculator's operators */
+    [30] = {'a', 0, '+', '`'}, [31] = {'s', 0, '-', '~'}, [32] = {'d', 0, '*', '|'},
+    [33] = {'f', 0, '/', '\\'}, [34] = {'g', 0, '^', '['}, [35] = {'h', 0, '(', ']'},
+    [36] = {'j', 0, ')', '{'}, [37] = {'k', 0, '=', '}'}, [38] = {'l', 0, '%', '_'},
+    [39] = {KEY_ENTER},                                     /* ↵ */
+    /* ⇧, Z..M, comma, full stop, ⇧ */
+    [40] = {K_SHIFT},
+    [41] = {'z', 0, 0, '\''}, [42] = {'x', 0, 0, '"'}, [43] = {'c', 0, 0, '<'},
+    [44] = {'v', 0, 0, '>'}, [45] = {'b', 0, 0, '?'}, [46] = {'n', 0, 0, ';'},
+    [47] = {'m', 0, 0, ':'},
+    [48] = {',', ';', 0, ';'}, [49] = {'.', ':', 0, ':'},
+    [50] = {K_SHIFT},
+    /* 2nd, CAPS, SMBL, SPACE, INS, DEL, ENTER */
+    [51] = {K_FN}, [52] = {K_CAPS}, [53] = {K_SYM},
+    [54] = {' ', 0, KEY_TAB}, [55] = {KEY_INSERT}, [56] = {KEY_DEL}, [57] = {KEY_ENTER},
 };
 
 /* (row, col) -> SW number, from keymap.csv. */
@@ -74,6 +93,7 @@ static const int col_gpio[ZQ_COLS] = ZQ_COL_GPIOS;
 static const int row_gpio[ZQ_ROWS] = ZQ_ROW_GPIOS;
 static QueueHandle_t keys;
 static volatile int raw_key = -1;
+static bool caps;               /* CAPS latched */
 
 static bool repeats(int code) {
     return code == KEY_BACKSPACE || code == KEY_DEL || code == KEY_LEFT ||
@@ -81,13 +101,15 @@ static bool repeats(int code) {
 }
 
 /* The code a key types with the modifiers held now; K_NONE for none. */
-static int translate(int sw, bool shift, bool fn, bool ctrl) {
+static int translate(int sw, bool shift, bool fn, bool sym, bool ctrl) {
     const key_def_t *k = &LAYOUT[sw];
     int c = k->plain;
     if (c >= K_SHIFT) return K_NONE;
+    bool letter = c >= 'a' && c <= 'z';
     if (fn && k->fn) c = k->fn;
+    else if (sym && k->sym) c = k->sym;
     else if (shift && k->shift) c = k->shift;
-    else if (shift && c >= 'a' && c <= 'z') c -= 32;
+    else if (letter && (shift != caps)) c -= 32;            /* Shift inverts CAPS */
     else if (shift && c == KEY_TAB) c = KEY_HOME;           /* Shift+Tab is Home, as on the PicoCalc */
     if (ctrl && c >= 'a' && c <= 'z') c = c - 'a' + 1;     /* Ctrl+S = 0x13, the screenshot */
     return c;
@@ -102,7 +124,7 @@ static void scan_task(void *arg) {
 
     for (;;) {
         uint32_t now = (uint32_t) (esp_timer_get_time() / 1000);
-        bool shift = false, fn = false, ctrl = false;
+        bool shift = false, fn = false, sym = false, ctrl = false;
         int pressed_sw = 0;
         bool still_held = false;
 
@@ -123,14 +145,16 @@ static void scan_task(void *arg) {
                     int p = LAYOUT[sw].plain;
                     if (p == K_SHIFT) shift = true;
                     else if (p == K_FN) fn = true;
+                    else if (p == K_SYM) sym = true;
                     else if (p == K_CTRL) ctrl = true;
                 }
             }
             gpio_set_direction(row_gpio[r], GPIO_MODE_INPUT);       /* back to high-Z */
         }
 
+        if (pressed_sw && LAYOUT[pressed_sw].plain == K_CAPS) caps = !caps;
         if (pressed_sw) {
-            int code = translate(pressed_sw, shift, fn, ctrl);
+            int code = translate(pressed_sw, shift, fn, sym, ctrl);
             raw_key = LAYOUT[pressed_sw].plain < K_SHIFT ? LAYOUT[pressed_sw].plain : -1;
             if (code != K_NONE) {
                 xQueueSend(keys, &code, 0);
@@ -144,7 +168,7 @@ static void scan_task(void *arg) {
             for (int r = 0; r < ZQ_ROWS && !still_held; r++)
                 for (int c = 0; c < ZQ_COLS; c++)
                     if (state[r][c] && SWITCH[r][c] &&
-                        translate(SWITCH[r][c], shift, fn, ctrl) == held_code) { still_held = true; break; }
+                        translate(SWITCH[r][c], shift, fn, sym, ctrl) == held_code) { still_held = true; break; }
             if (!still_held) held_code = K_NONE;
             else if (now - held_since >= REPEAT_DELAY_MS && now - last_repeat >= REPEAT_MS) {
                 xQueueSend(keys, &held_code, 0);

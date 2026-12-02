@@ -53,6 +53,30 @@ the local network, or directly from [DeepSeek](https://api-docs.deepseek.com) ov
 In every menu, Up/Down move, Enter selects, and Esc or Backspace goes back. In a text prompt,
 Enter confirms and Esc cancels.
 
+### Keys on the ZQ-4400 board (ESP32-S3)
+
+The Sharp organiser keyboard has no number row, so digits and symbols are on two layers:
+
+| Key | Gives |
+| --- | --- |
+| 2nd + Q…P | `1`…`0` |
+| 2nd + A…L | `+ - * / ^ ( ) = %` |
+| SMBL + Q…P | `! @ # $ % ^ & * ( )` |
+| SMBL + A…L | `` ` ~ \| \ [ ] { } _ `` |
+| SMBL + Z…N | `' " < > ? ;` |
+| ⇧ + `,` / `.` | `;` / `:` |
+| CALENDAR, SCHEDULE, ANN, TO DO, TEL, MEMO | F1–F6 |
+| HOME | Home (mode menu) |
+| ON | Esc |
+| EXPENSE / 2nd + SPACE | Tab |
+| WORLD | Ctrl (held; Ctrl+S takes a screenshot) |
+| ◁ ▷ MARK▲ SECRET▼, SEARCH ▲▼ | Arrows |
+| BS / 2nd + BS, DEL | Backspace / Delete |
+| ↵, ENTER | Enter |
+
+CAPS latches capitals; Shift inverts it. OFF and CALC/CONV do nothing yet. The table is
+`LAYOUT` in `esp32/main/keyboard_zq4400.c`.
+
 ## Host tests
 
 The AI stack has a host-native test suite in `tests/`. It is plain C11 built with the host
@@ -69,6 +93,9 @@ Run `./build-tests/coyote_ai_tests` directly to see the count; it currently prin
 `22815 checks, 0 failures`.
 
 ## Building the firmware
+
+This section covers the PicoCalc. Coyote OS also builds for the ESP32-S3 (the ZQ-4400 keyboard
+board): see [BUILD.md](BUILD.md).
 
 You need CMake, the `arm-none-eabi` GCC toolchain, and a checkout of the
 [Pico SDK](https://github.com/raspberrypi/pico-sdk) with its submodules. The SDK is not vendored
