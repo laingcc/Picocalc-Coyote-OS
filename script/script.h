@@ -7,7 +7,7 @@
 /*
  * Lua scripting.  A script gets only what is wired up here: print, a few
  * helpers, and fs.* confined to one directory.  There is no io, os, package or
- * debug library, no load, and no way to reach the settings file, so a script,
+ * debug library, no binary chunks, and no way to reach the settings file, so a script,
  * and later the agent that writes one, can work with the user's files without
  * being able to read the Wi-Fi password or an API key.
  *
@@ -23,6 +23,8 @@
  *   fs.read(path)         string, or nil, message  fs.delete(path)
  *   fs.write(path, text)  true, or nil, message    fs.append(path, text)
  *   dofile(path)          run another saved script, so saved functions can be shared
+ *   load(text [, name])   compile a string of Lua into a function, or nil and the reason
+ *                         (text only), so a script can run its own eval loop
  *
  * Paths are relative to the root directory ("/coyote" on the device) and may
  * not climb out of it.  Before a script runs, <root>/init.lua is run too if it
@@ -52,6 +54,26 @@ typedef struct {
  */
 script_status_t script_run(const script_host_t *host, const char *source, size_t length,
                            const char *name, char *message, size_t capacity);
+
+/*
+ * A session keeps one Lua state open across calls, so that what one line
+ * defines the next can use: the basis of a REPL.  Only one is open at a time.
+ * script_run is a session that runs a single script and closes.
+ *
+ * Open runs <root>/init.lua first; on failure it returns NULL and message says
+ * why.  Eval takes one line (or several joined by newlines) the way a REPL
+ * does: as an expression whose values are printed, else as statements.  When a
+ * line is not yet a whole statement (a "for" with no "end") *incomplete is set,
+ * and the caller can add the next line to it and try again.
+ */
+typedef struct script_session script_session_t;
+
+script_session_t *script_session_open(const script_host_t *host, char *message, size_t capacity);
+void script_session_close(script_session_t *session);
+script_status_t script_session_run(script_session_t *session, const char *source, size_t length,
+                                   const char *name, char *message, size_t capacity);
+script_status_t script_session_eval(script_session_t *session, const char *line, size_t length,
+                                    char *message, size_t capacity, bool *incomplete);
 
 /* Whether the script API may touch this path (exposed for the tests). */
 bool script_path_allowed(const char *relative);

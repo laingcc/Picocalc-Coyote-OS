@@ -36,8 +36,6 @@ add_library(coyote_ai STATIC
     "${COYOTE_ROOT}/ai/sse_provider.c"
     "${COYOTE_ROOT}/ai/openai_compat.c"
     "${COYOTE_ROOT}/ai/deepseek_provider.c"
-    "${COYOTE_ROOT}/ai/claude_provider.c"
-    "${COYOTE_ROOT}/ai/gemini_provider.c"
     "${COYOTE_ROOT}/ai/cloud_provider.c"
     "${COYOTE_ROOT}/ai/chat_model.c"
     "${COYOTE_ROOT}/ai/chat_request.c"
@@ -59,6 +57,9 @@ add_library(coyote_ai STATIC
     "${COYOTE_ROOT}/editor/text_edit.c"
     "${COYOTE_ROOT}/calc/calc_vars.c"
     "${COYOTE_ROOT}/script/script.c"
+    "${COYOTE_ROOT}/script/script_capture.c"
+    "${COYOTE_ROOT}/script/console.c"
+    "${COYOTE_ROOT}/agent/agent_tools.c"
 )
 # The store's rename goes through a test double so the tests can fail it and
 # imitate FAT, which will not rename over an existing file.
@@ -90,8 +91,6 @@ add_executable(coyote_ai_tests
     test_ollama_provider.c
     test_deepseek_provider.c
     test_openai_compat.c
-    test_claude_provider.c
-    test_gemini_provider.c
     test_cloud_provider.c
     test_http_tls.c
     test_tls_trust.c
@@ -113,6 +112,8 @@ add_executable(coyote_ai_tests
     test_text_edit.c
     test_calc_vars.c
     test_script.c
+    test_console.c
+    test_agent_tools.c
 )
 target_link_libraries(coyote_ai_tests PRIVATE coyote_ui coyote_ai)
 target_compile_options(coyote_ai_tests PRIVATE -Wall -Wextra -Werror)

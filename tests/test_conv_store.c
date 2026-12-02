@@ -364,15 +364,18 @@ static void check_size_bounds(void) {
     /* Total conversation bytes exceeding bound rejected */
     chat_model_t big_conv;
     chat_model_init(&big_conv, NULL, NULL, 0u);
+    static char filler[CHAT_MESSAGE_MAX + 1u];
+    memset(filler, 'x', sizeof(filler) - 1u);
     big_conv.message_count = CHAT_MAX_MESSAGES;
     for (size_t i = 0; i < CHAT_MAX_MESSAGES; i++) {
         big_conv.messages[i].role = (i % 2 == 0) ? CHAT_ROLE_USER : CHAT_ROLE_ASSISTANT;
-        big_conv.messages[i].length = CHAT_MESSAGE_MAX;
+        big_conv.messages[i].text = filler;
+        big_conv.messages[i].length = CHAT_POOL_SIZE / CHAT_MAX_MESSAGES;
     }
-    /* Exactly at cap is allowed */
+    /* Exactly at cap (the whole pool) is allowed */
     CHECK(conv_store_save(&big_conv, "MaxConv", test_dir) == CONV_STORE_OK);
     /* Exceeding total byte cap rejected */
-    big_conv.messages[0].length = CHAT_MESSAGE_MAX + 1u;
+    big_conv.messages[0].length += 1u;
     CHECK(conv_store_save(&big_conv, "OverConv", test_dir) == CONV_STORE_TOO_LARGE);
 }
 
@@ -575,7 +578,7 @@ static void check_message_count_too_large(void) {
     chat_model_init(&loaded, NULL, NULL, 0u);
 
     off += (size_t)snprintf(buf + off, sizeof(buf) - off, "[conversation]\ntitle=Nine\n");
-    for (int i = 0; i < 9; i++) {
+    for (int i = 0; i < (int)CHAT_MAX_MESSAGES + 1; i++) {
         off += (size_t)snprintf(buf + off, sizeof(buf) - off,
                                 "[message]\nrole=user\ntext=msg%d\n", i);
     }

@@ -22,7 +22,7 @@ There is also a smaller port to an ESP32-S3 board; see [esp32/README.md](esp32/R
 - **Lua scripts** – write them in the editor and run them on the device, with access to the SD
   card and sound.
 - **AI chat** – type a message, Enter sends it, the reply streams in as it is generated. The
-  transcript keeps the last four turns.
+  transcript keeps up to 32 turns (64 messages, 64 KB of text), and each request is limited to 64 KB.
 - **Bluetooth keyboard** – forwards the PicoCalc keyboard to a BLE HID host with no host-side
   driver or app. Pairing uses Just Works, so anyone in radio range can pair while this mode is
   advertising.
@@ -49,7 +49,7 @@ There is also a smaller port to an ESP32-S3 board; see [esp32/README.md](esp32/R
 | Up / Down | – | Move | Scroll the transcript |
 
 **F10** opens the global settings from any mode: Wi-Fi, beeps, the Bluetooth keyboard's name,
-**Run script**, and reboot to bootloader. **F5** in chat opens the chat menu: model, provider, the
+**Run script**, **Lua console**, and reboot to bootloader. **F5** in chat opens the chat menu: model, provider, the
 chat's connection settings, conversations and a new chat.
 
 In every menu, Up/Down move, Enter selects, and Esc or Backspace goes back. In a text prompt,
@@ -83,11 +83,19 @@ fs.write("log.txt", "ran at " .. millis() .. "\n")
 print(fs.read("log.txt"))
 ```
 
-Besides standard Lua (string, table, math, utf8, coroutine) a script has `print`, `ask(prompt)`,
+**Lua console.** **F10 > Lua console** is a REPL on the device. Type a line and its result appears at
+once (`1+2`, `fs.list()`, `x = 5` then `x * 2`). Whatever a line defines, the next can use, until you
+leave. A line that isn't finished yet (`for i = 1, 3 do`) asks for more with a `>>` prompt. Up and
+Down recall earlier lines; Esc clears the line, or leaves the console when the line is empty, and
+stops a line that is still running.
+
+Besides standard Lua (string, table, math, utf8, coroutine) a script has `print`, `ask(prompt)` (a line typed
+at the bottom of the screen; `nil` if you press Esc), `load(text)` (compiles a string of Lua, so a script can run its
+own eval loop),
 `sleep(ms)`, `millis()`, `sound.beep()`, `sound.error()`, `dofile(name)` and
 `fs.list/read/write/append/delete/exists`. Files are relative to `/coyote` and cannot leave it.
 `ai.ini` (the Wi-Fi password and API keys), `bluetooth.ini` and the `.bak` and `.tmp` files are
-not visible to scripts at all. There is no `io`, `os`, `load` or `require`. To keep functions
+not visible to scripts at all. There is no `io`, `os` or `require`, and `load` takes text only, never a compiled chunk. To keep functions
 between runs, put them in `/coyote/init.lua`, which runs before every script, or in a file you
 load with `dofile("lib.lua")`.
 
@@ -108,7 +116,7 @@ settings still apply, but only until power-off.
 
 ### Cloud providers
 
-For a cloud provider (deepseek, openai, mistral, gemini or claude), press F5 in chat, choose
+For a cloud provider (deepseek or mistral), press F5 in chat, choose
 **Provider**, pick one and choose a model. Then set **API key** under **Connection settings** and
 **Apply & connect**. The host and port are fixed to the provider's.
 
@@ -122,7 +130,25 @@ For a cloud provider (deepseek, openai, mistral, gemini or claude), press F5 in 
 - The TLS handshake does its arithmetic while the network is polled, so the keyboard can be
   unresponsive for a moment while a request connects.
 
-The **muse** provider talks to a bridge machine on your network; see `tools/muse_bridge/`.
+### Device tools
+
+With **Device tools** on (F5 in chat, the last row; on at every boot), the model can act on the
+PicoCalc. It is told to write a Lua script in a ```` ```lua ```` block; the device runs it and sends back what
+it printed, and the model carries on. It works with every provider because it is plain text in the
+conversation, not a provider feature. Ask it, for instance, to keep a to-do list in a file, count
+the files on the card, or write itself a script and save it with `fs.write("tidy.lua", ...)`; run
+that later from **F10 > Run script**.
+
+A script can ask you a question with `ask("Name?")`: a box opens over the chat, you type an answer and
+press Enter (or Esc for none), and the script gets it back. The time you take doesn't count against the
+10 seconds. Treat the question like any message from the model: it comes from the model, not from the
+device, so don't type a password or key into it.
+
+The scripts get the same sandbox as the ones you write (see Lua scripts): files under `/coyote`
+only, never `ai.ini`. The model can overwrite or delete your files there, so turn the tools off if
+you don't want that. A script is stopped after 10 seconds, or by Esc, and the model gets up to
+six script runs for each message you send. The tool instructions use about 400 bytes of each
+request.
 
 ### API keys
 
@@ -130,7 +156,7 @@ There is one credential setting, **API key**. It holds whatever the chosen provi
 masked while you type it, and is stored in plain text in `/coyote/ai.ini` as `bearer_token=…`
 (you can put it there from a computer instead). A key is remembered per provider, so switching
 providers does not mean typing a key again. It is sent as an `Authorization: Bearer` header: for
-a cloud provider that is inside TLS, but for `ollama` and `muse`, a host on your LAN speaking
+a cloud provider that is inside TLS, but for `ollama`, a host on your LAN speaking
 plain HTTP, it travels in clear.
 
 ## Building the firmware
@@ -204,7 +230,7 @@ through a cable with the 5 V wire cut, or take the cells out.
 - Wi-Fi is WPA2-AES or open only; WPA3 and WPA/TKIP networks are not supported.
 - `.local` host names are resolved with one-shot mDNS queries, which is best-effort. An IP
   address is the reliable value for Host.
-- Requests to an Ollama host, the Muse bridge included, are plain HTTP, and the API key goes with
+- Requests to an Ollama host are plain HTTP, and the API key goes with
   them. Use them only on a LAN you trust.
 - The Wi-Fi password and every API key are stored unencrypted in `/coyote/ai.ini` on the SD card.
   Scripts cannot read that file, but anyone who takes the card can.
@@ -212,6 +238,9 @@ through a cable with the 5 V wire cut, or take the cells out.
   advertising. The keyboard's name is limited to 18 characters.
 - The text editor holds about 1,000 characters, has no undo, and cuts a larger file off when opening it.
 - Calculator variables are lost on reboot, and there are no user-defined functions yet.
+- Device tools need a model that follows the instruction to answer with a `lua` block; small
+  models often don't. A request is limited to 64 KB (the tool
+  instructions take about 400 bytes of that), and the oldest turns are dropped to fit.
 - A script gets 64 KB of memory and files up to 16 KB. Esc stops a script between operations, but
   cannot interrupt a single long-running built-in call, such as a pathological string pattern.
 - The USB disk mode is an all-or-nothing stop: while it runs, nothing else can use the card.

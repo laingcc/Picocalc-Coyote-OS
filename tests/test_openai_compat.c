@@ -25,33 +25,6 @@ static void use(const openai_compat_dialect_t *which, const char *name) {
 
 /* ---- Request ------------------------------------------------------------ */
 
-static void check_openai_request(void) {
-    static const ollama_message_t turns[] = {
-        {"user", "hi"}, {"assistant", "Hello \"there\"\n"}, {"user", "caf\xc3\xa9 \\ tab\there"}};
-    sse_provider_t *p = &sse_test_provider;
-
-    /* Written out byte for byte.  A reasoning model: the system prompt is a
-     * developer message, the limit is max_completion_tokens with the
-     * reasoning headroom added (384 + 1024), and no temperature is sent. */
-    sse_provider_init(p, NULL, NULL);
-    CHECK(openai_compat_build_request(p, &openai_compat_openai, "gpt-6-astra", turns, 3u, 384, "Be brief.", 80) == 0);
-    CHECK_STR_EQ(p->body,
-                 "{\"model\":\"gpt-6-astra\",\"messages\":["
-                 "{\"role\":\"developer\",\"content\":\"Be brief.\"},"
-                 "{\"role\":\"user\",\"content\":\"hi\"},"
-                 "{\"role\":\"assistant\",\"content\":\"Hello \\\"there\\\"\\n\"},"
-                 "{\"role\":\"user\",\"content\":\"caf\xc3\xa9 \\\\ tab\\there\"}],"
-                 "\"stream\":true,\"max_completion_tokens\":1408,\"reasoning_effort\":\"low\"}");
-    CHECK(sse_provider_request_length(p) == strlen(p->body));
-    CHECK(strstr(p->body, "temperature") == NULL);
-    CHECK(strstr(p->body, "\"max_tokens\"") == NULL);
-
-    /* No system prompt: no developer message. */
-    CHECK(openai_compat_build_request(p, &openai_compat_openai, "gpt-6-luna", hello, 1u, 1, "", 200) == 0);
-    CHECK_STR_EQ(p->body, "{\"model\":\"gpt-6-luna\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],"
-                          "\"stream\":true,\"max_completion_tokens\":1025,\"reasoning_effort\":\"low\"}");
-}
-
 static void check_mistral_request(void) {
     sse_provider_t *p = &sse_test_provider;
 
@@ -249,20 +222,18 @@ static void check_mistral_content_chunks(void) {
     sse_check_rejected(CHUNK("{\"content\":[\"bare\"]}") "data: [DONE]\n", SSE_ERROR_MALFORMED, "");
     sse_check_rejected(CHUNK("{\"content\":[{\"type\":\"text\",\"text\":\"a\"}") "data: [DONE]\n", SSE_ERROR_MALFORMED, "");
 
-    /* OpenAI never sends an array there: for it that is malformed. */
-    use(&openai_compat_openai, "gpt-6-astra");
+    /* DeepSeek never sends an array there: for it that is malformed. */
+    use(&openai_compat_deepseek, "deepseek-chat");
     sse_check_rejected(CHUNK("{\"content\":[{\"type\":\"text\",\"text\":\"a\"}]}") "data: [DONE]\n", SSE_ERROR_MALFORMED, "");
 }
 
 void test_openai_compat(void);
 void test_openai_compat(void) {
-    check_openai_request();
     check_mistral_request();
-    check_request_rejections(&openai_compat_openai, "gpt-6-astra");
+    check_request_rejections(&openai_compat_deepseek, "deepseek-chat");
     check_request_rejections(&openai_compat_mistral, "mistral-small-latest");
 
-    use(&openai_compat_openai, "gpt-6-astra");
-    check_reply("OpenAI error");
+    use(&openai_compat_deepseek, "deepseek-chat");
     check_line_limit();
     use(&openai_compat_mistral, "mistral-small-latest");
     check_reply("Mistral error");

@@ -4,17 +4,39 @@
 
 /*
  * No heap allocation and no variable length arrays.  All transcript and
- * composer storage is embedded in chat_model_t.
+ * composer storage is embedded in chat_model_t.  The messages' text lies end to
+ * end in the pool, in order, each followed by a NUL, so the oldest turn is
+ * removed by sliding what follows it to the front.
  */
 
 static void evict_oldest_turn(chat_model_t *model) {
     if (model->message_count <= 2u) {
         model->message_count = 0u;
+        model->pool_used = 0u;
         return;
     }
     size_t remaining = model->message_count - 2u;
+    size_t freed = (size_t)(model->messages[2].text - model->pool);
+
+    memmove(model->pool, model->pool + freed, model->pool_used - freed);
+    model->pool_used -= freed;
     memmove(&model->messages[0], &model->messages[2], remaining * sizeof(chat_message_t));
+    for (size_t i = 0u; i < remaining; i++) {
+        model->messages[i].text -= freed;
+    }
     model->message_count = remaining;
+}
+
+/* Room for length bytes of text and its NUL; NULL when the pool is full. */
+static char *pool_take(chat_model_t *model, size_t length) {
+    char *at;
+
+    if (length + 1u > CHAT_POOL_SIZE - model->pool_used) {
+        return NULL;
+    }
+    at = model->pool + model->pool_used;
+    model->pool_used += length + 1u;
+    return at;
 }
 
 static void mark_partial(chat_model_t *model) {
@@ -44,6 +66,7 @@ void chat_model_reset(chat_model_t *model) {
         return;
     }
     model->message_count = 0u;
+    model->pool_used = 0u;
     model->in_flight_index = 0u;
     model->state = CHAT_STATE_IDLE;
     model->composer_length = 0u;
@@ -117,7 +140,10 @@ int chat_model_submit(chat_model_t *model) {
         }
     }
 
-    while (model->message_count + 2u > CHAT_MAX_MESSAGES) {
+    /* Room for the pair, and for the reply to grow into. */
+    while (model->message_count >= 2u &&
+           (model->message_count + 2u > CHAT_MAX_MESSAGES ||
+            CHAT_POOL_SIZE - model->pool_used < model->composer_length + 2u + CHAT_REPLY_RESERVE)) {
         evict_oldest_turn(model);
     }
     if (model->measure != NULL) {
@@ -130,6 +156,7 @@ int chat_model_submit(chat_model_t *model) {
 
     chat_message_t *user = &model->messages[model->message_count++];
     user->role = CHAT_ROLE_USER;
+    user->text = pool_take(model, model->composer_length);
     memcpy(user->text, model->composer, model->composer_length);
     user->text[model->composer_length] = '\0';
     user->length = model->composer_length;
@@ -137,6 +164,7 @@ int chat_model_submit(chat_model_t *model) {
 
     chat_message_t *assistant = &model->messages[model->message_count++];
     assistant->role = CHAT_ROLE_ASSISTANT;
+    assistant->text = pool_take(model, 0u);
     assistant->text[0] = '\0';
     assistant->length = 0u;
     assistant->partial = false;
@@ -159,7 +187,7 @@ int chat_model_append_response(chat_model_t *model, const char *text, size_t len
         return -1;
     }
     chat_message_t *message = &model->messages[model->in_flight_index];
-    if (length > CHAT_MESSAGE_MAX - message->length) {
+    if (length > CHAT_MESSAGE_MAX - message->length || length > CHAT_POOL_SIZE - model->pool_used) {
         return -1; /* oversized response */
     }
     if (length > 0u) {
@@ -167,6 +195,7 @@ int chat_model_append_response(chat_model_t *model, const char *text, size_t len
     }
     message->length += length;
     message->text[message->length] = '\0';
+    model->pool_used += length;   /* the reply is the last thing in the pool */
     return 0;
 }
 
@@ -211,8 +240,13 @@ int chat_model_append_message(chat_model_t *model, chat_role_t role, const char 
     if (model->message_count >= CHAT_MAX_MESSAGES) {
         return -1;
     }
+    char *at = pool_take(model, length);
+    if (at == NULL) {
+        return -1;
+    }
     chat_message_t *msg = &model->messages[model->message_count++];
     msg->role = role;
+    msg->text = at;
     if (length > 0u && text != NULL) {
         memcpy(msg->text, text, length);
     }

@@ -8,7 +8,7 @@
 
 /*
  * The OpenAI-style streaming chat completion protocol, shared by the
- * providers that speak it: DeepSeek, OpenAI and Mistral.  They differ only in
+ * providers that speak it: DeepSeek and Mistral.  They differ only in
  * a few request fields, which an openai_compat_dialect_t names; the reply
  * parser is one piece of code for all three.
  *
@@ -56,7 +56,6 @@ typedef struct {
 } openai_compat_dialect_t;
 
 extern const openai_compat_dialect_t openai_compat_deepseek;
-extern const openai_compat_dialect_t openai_compat_openai;
 extern const openai_compat_dialect_t openai_compat_mistral;
 
 /*

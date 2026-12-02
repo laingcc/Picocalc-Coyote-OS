@@ -16,7 +16,7 @@
  * Direct DeepSeek provider: the OpenAI-compatible streaming chat completion
  * endpoint, POST https://api.deepseek.com/chat/completions.
  *
- * DeepSeek speaks the protocol OpenAI and Mistral also use, so the request
+ * DeepSeek speaks the protocol Mistral also uses, so the request
  * builder and reply parser are the shared ones in ai/openai_compat, over the
  * line reader in ai/sse_provider.  This header keeps the DeepSeek-named
  * interface over them.

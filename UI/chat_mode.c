@@ -13,6 +13,8 @@
 #include "ai/config_store.h"
 #include "ai/conv_store.h"
 #include "time/time_service.h"
+#include "agent/agent_tools.h"
+#include "script/script_mode.h"
 
 #define COLS (LCD_WIDTH / 8)
 /* The widest screen's columns: what buffers are sized for. */
@@ -39,13 +41,16 @@ static char note[NOTE_MAX + 1];
 static char status_drawn[MAX_COLS + 1];
 static char setting_labels[CHAT_SETTING_COUNT + 1][32];
 static char scan_labels[WIFI_SCAN_MAX_NETWORKS][32];
-static char choice_labels[2 + AI_CONFIG_CLOUD_MAX][32]; /* provider or model choices */
+static char choice_labels[1 + AI_CONFIG_CLOUD_MAX][32]; /* provider or model choices */
 static char conv_titles[CONV_STORE_MAX_CONVERSATIONS][CONV_STORE_TITLE_MAX + 1u];
 static char conv_labels[CONV_STORE_MAX_CONVERSATIONS][CONV_STORE_TITLE_MAX + 3u];
 static const char *conv_label_ptrs[CONV_STORE_MAX_CONVERSATIONS];
 static size_t scroll;       /* rows scrolled back from the newest line */
 static uint32_t transcript_drawn_ms;
 static bool transcript_dirty, composer_dirty;
+/* The agent: a finished reply may hold a script to run (see agent/agent_tools.h). */
+static bool agent_pending;  /* a reply has finished and not been looked at yet */
+static int agent_steps;     /* scripts run for the user's latest message */
 
 static void sync_with_transport(void);
 
@@ -211,6 +216,11 @@ static const char *stream_error_text(http_stream_error_t error) {
     }
 }
 
+static void reply_complete(void) {
+    chat_model_complete_response(&chat);
+    agent_pending = true;
+}
+
 /* Runs inside app_services_poll, possibly while a menu is open or another
  * mode is in front, so it only updates the transcript and flags a repaint. */
 static void on_provider_event(void *context, const provider_event_t *event) {
@@ -225,7 +235,7 @@ static void on_provider_event(void *context, const provider_event_t *event) {
             }
             break;
         case PROVIDER_EVENT_DONE:
-            chat_model_complete_response(&chat);
+            reply_complete();
             break;
         case PROVIDER_EVENT_ERROR:
             chat_model_fail_response(&chat);
@@ -242,7 +252,7 @@ static void on_provider_event(void *context, const provider_event_t *event) {
 static void sync_with_transport(void) {
     if (!chat_model_is_streaming(&chat) || app_services_chat_active()) return;
     if (app_services_chat_state() == HTTP_STREAM_DONE) {
-        chat_model_complete_response(&chat);
+        reply_complete();
     } else {
         chat_model_fail_response(&chat);
         if (app_services_chat_error() == HTTP_STREAM_ERROR_HTTP_STATUS) {
@@ -263,7 +273,7 @@ static void cancel_reply(void) {
 }
 
 static void send(void) {
-    ollama_message_t messages[OLLAMA_MAX_MESSAGES];
+    static ollama_message_t messages[OLLAMA_MAX_MESSAGES];   /* too big for the stack */
     size_t count;
 
     if (chat_model_composer_length(&chat) == 0) return;
@@ -290,6 +300,56 @@ static void send(void) {
     } else note[0] = '\0';
     scroll = 0;
     transcript_dirty = composer_dirty = true;
+}
+
+/* ---- The agent ----------------------------------------------------------- */
+
+/* If the reply that just finished holds a ```lua block, run it and answer with
+ * what it printed, as the next message, up to AGENT_MAX_STEPS times for each
+ * message of the user's.  Runs from the key loop, never from a network event. */
+static void agent_step(void) {
+    static char output[1024], result[AGENT_RESULT_MAX + 1u];
+    char error[96];
+    const chat_message_t *last;
+    const char *code;
+    size_t count = chat_model_message_count(&chat), code_length, output_length = 0u;
+    script_status_t status;
+    bool by_user = false;
+
+    agent_pending = false;
+    if (!agent_tools_enabled() || count == 0u) return;
+    last = chat_model_message_at(&chat, count - 1u);
+    if (last->role != CHAT_ROLE_ASSISTANT || last->partial ||
+        !agent_find_script(last->text, last->length, &code, &code_length)) {
+        agent_steps = 0;
+        return;
+    }
+    if (agent_steps >= AGENT_MAX_STEPS) {
+        set_note("script limit reached");
+        agent_steps = 0;
+        return;
+    }
+    agent_steps++;
+
+    set_note("running script (Esc stops)");
+    draw_status(true);
+    error[0] = '\0';
+    status = script_mode_run_agent(code, code_length, AGENT_SCRIPT_TIME_MS, output, sizeof(output),
+                                   &output_length, error, sizeof(error), &by_user);
+    chat_mode_redraw();   /* an ask() may have drawn a box over the screen */
+    if (by_user) {
+        /* The person stopped it: nothing is sent back and the loop ends. */
+        set_note("script stopped");
+        agent_steps = 0;
+        transcript_dirty = true;
+        return;
+    }
+    agent_format_result(output, output_length, status == SCRIPT_OK ? NULL : error, result, sizeof(result));
+    chat_model_composer_clear(&chat);
+    chat_model_composer_append(&chat, result, strlen(result));
+    composer_dirty = true;
+    note[0] = '\0';
+    send();
 }
 
 /* ---- Menus --------------------------------------------------------------- */
@@ -412,12 +472,11 @@ static void ssid_menu(ai_config_t *target) {
  * moves the host, port and model to the new provider's own, and drops the API
  * key of a cloud provider being left (see ai_config_set_provider). */
 static bool pick_provider(ai_config_t *target) {
-    const char *labels[2 + AI_CONFIG_CLOUD_MAX], *names[2 + AI_CONFIG_CLOUD_MAX];
-    int count = 2 + (int)ai_config_cloud_count(), current = 0, sel;
+    const char *labels[1 + AI_CONFIG_CLOUD_MAX], *names[1 + AI_CONFIG_CLOUD_MAX];
+    int count = 1 + (int)ai_config_cloud_count(), current = 0, sel;
 
     names[0] = AI_CONFIG_PROVIDER_OLLAMA;
-    names[1] = AI_CONFIG_PROVIDER_MUSE;
-    for (int i = 2; i < count; i++) names[i] = ai_config_cloud_at((size_t)i - 2)->name;
+    for (int i = 1; i < count; i++) names[i] = ai_config_cloud_at((size_t)i - 1)->name;
     for (int i = 0; i < count; i++) {
         snprintf(choice_labels[i], sizeof(choice_labels[i]), " %s ", names[i]);
         labels[i] = choice_labels[i];
@@ -425,12 +484,7 @@ static bool pick_provider(ai_config_t *target) {
     }
     sel = menu(" PROVIDER ", labels, count, current);
     if (sel < 0 || strcmp(target->provider, names[sel]) == 0) return false;
-    if (chat_settings_set(target, CHAT_SETTING_PROVIDER, names[sel]) != AI_CONFIG_OK) return false;
-    if (strcmp(names[sel], AI_CONFIG_PROVIDER_MUSE) == 0) {
-        /* The bridge is a machine on this LAN, so Host is still to be filled. */
-        notice(" MUSE BRIDGE ", " Host: the bridge machine ");
-    }
-    return true;
+    return chat_settings_set(target, CHAT_SETTING_PROVIDER, names[sel]) == AI_CONFIG_OK;
 }
 
 /* A cloud provider only has the models it lists, so they are picked, not typed. */
@@ -653,7 +707,8 @@ static bool conversations_menu(void) {
 }
 
 static void chat_menu(void) {
-    const char *labels[5];
+    const char *labels[6];
+    char tools_label[24];
     int sel = 0;
 
     while (1) {
@@ -663,7 +718,9 @@ static void chat_menu(void) {
         labels[2] = " Connection settings ";
         labels[3] = " Conversations ";
         labels[4] = " New chat ";
-        sel = menu(" CHAT ", labels, 5, sel);
+        snprintf(tools_label, sizeof(tools_label), " Device tools: %s ", agent_tools_enabled() ? "on" : "off");
+        labels[5] = tools_label;
+        sel = menu(" CHAT ", labels, 6, sel);
         if (sel == 0) {
             if (ai_config_cloud(&config) != NULL ? pick_cloud_model(&config) : edit_setting(&config, CHAT_SETTING_MODEL))
                 apply_config();
@@ -671,7 +728,8 @@ static void chat_menu(void) {
         else if (sel == 1) { if (pick_provider(&config)) apply_config(); }
         else if (sel == 2) settings_menu();
         else if (sel == 3) { if (conversations_menu()) break; }
-        else if (sel == 4) { cancel_reply(); chat_model_reset(&chat); note[0] = '\0'; scroll = 0; break; }
+        else if (sel == 5) agent_tools_set_enabled(!agent_tools_enabled());
+        else if (sel == 4) { cancel_reply(); chat_model_reset(&chat); agent_steps = 0; agent_pending = false; note[0] = '\0'; scroll = 0; break; }
         else break;
     }
     chat_mode_redraw();
@@ -687,7 +745,7 @@ void chat_mode_reload_settings(void) {
     /* The card may have been edited while it was the computer's: the services
      * take the settings from the file as they would at boot. */
     if (config.ssid[0]) app_services_configure(&config);
-    chat_request_measure_init(&measure, &config);
+    chat_request_measure_init(&measure, &config, app_services_scratch_provider());
     set_note("settings reloaded");
 }
 
@@ -697,13 +755,14 @@ void chat_mode_init(void) {
     memset(&chat, 0, sizeof(chat));
     ai_config_init(&config);
     loaded = config_store_load(&config, CONFIG_DIR);
-    chat_request_measure_init(&measure, &config);
+    chat_request_measure_init(&measure, &config, app_services_scratch_provider());
     chat_model_init(&chat, chat_request_measure, &measure, OLLAMA_REQUEST_MAX);
     note[0] = '\0'; status_drawn[0] = '\0';
     /* Saved credentials rejoin Wi-Fi at boot; a bad file leaves the defaults. */
     if (loaded != AI_CONFIG_OK) set_note("ai.ini unreadable");
     else if (config.ssid[0]) app_services_configure(&config);
     scroll = 0;
+    agent_tools_set_enabled(true);
     transcript_dirty = composer_dirty = false;
 }
 
@@ -712,9 +771,10 @@ void chat_mode_show_wifi_settings(void) { wifi_menu(); }
 
 void chat_mode_handle_input(int c) {
     sync_with_transport();
+    if (agent_pending) agent_step();
     switch (c) {
         case KEY_F5: chat_menu(); return;
-        case KEY_ENTER: send(); break;
+        case KEY_ENTER: agent_steps = 0; send(); break;
         case KEY_ESC:
             if (chat_model_is_streaming(&chat)) { cancel_reply(); set_note("cancelled"); }
             else { chat_model_composer_clear(&chat); composer_dirty = true; }

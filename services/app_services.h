@@ -31,8 +31,7 @@
  * provider, the API key.  No function in this interface returns them or the configuration
  * that contains them, and nothing here logs.
  *
- * A cloud provider's configuration ("deepseek", "openai", "mistral",
- * "gemini", "claude") is served directly: a TLS connection to that
+ * A cloud provider's configuration ("deepseek", "mistral") is served directly: a TLS connection to that
  * provider's fixed host on port 443 whose certificate chain and host name are
  * verified against the roots built into the firmware.  There is no
  * unverified or plain-text mode; any failure to set up or verify TLS fails
@@ -128,6 +127,14 @@ int app_services_chat_start(const ollama_message_t *messages,
 void app_services_chat_cancel(void);
 
 bool app_services_chat_active(void);
+
+/*
+ * Memory for building a request just to measure it (chat_request.h).  It is
+ * the same block the chat's own request is built in, so it may be used only
+ * while no chat request is in flight; chat_mode checks that before it asks the
+ * model whether a new turn fits.  Never NULL.
+ */
+ollama_provider_t *app_services_scratch_provider(void);
 http_stream_state_t app_services_chat_state(void);
 http_stream_error_t app_services_chat_error(void);
 /* HTTP status of the current or last response; 0 if none was received. */

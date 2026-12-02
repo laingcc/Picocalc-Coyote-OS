@@ -27,12 +27,12 @@
  * both the 64-bit host tests and the 32-bit RP2350 target.
  */
 
-#define OLLAMA_REQUEST_MAX 2048u
+#define OLLAMA_REQUEST_MAX 65536u
 #define OLLAMA_MODEL_MAX 63u
-#define OLLAMA_MAX_MESSAGES 8u
+#define OLLAMA_MAX_MESSAGES 64u
 
 /* Worst-case static storage for one ollama_provider_t. */
-#define OLLAMA_PROVIDER_STORAGE_MAX_BYTES 8192u
+#define OLLAMA_PROVIDER_STORAGE_MAX_BYTES 73728u
 
 typedef struct {
     const char *role;

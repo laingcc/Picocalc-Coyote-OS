@@ -19,14 +19,13 @@
  * not reveal its length.
  *
  * The rules that tie fields to the provider are kept at every step.  Choosing
- * a cloud provider ("deepseek", "openai", "mistral", "gemini", "claude") sets
+ * a cloud provider ("deepseek", "mistral") sets
  * its fixed host and port and its default model (ai_config_set_provider);
  * while it is chosen the host and port cannot be changed, the model must be
  * one of that provider's models, and the API key must be a valid bearer
  * token.  Leaving a cloud provider clears the API key, so one provider's key
  * is never sent to another.  The API token is a separate field: it belongs to
- * whatever host the user typed, and it is what the Muse bridge on the LAN
- * checks.
+ * whatever host the user typed.
  */
 
 typedef enum {

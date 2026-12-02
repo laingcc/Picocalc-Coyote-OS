@@ -21,18 +21,20 @@ enum {
     KEY_UTC_OFFSET,
     /* One remembered key per provider; the order matches token_providers. */
     KEY_BEARER_OLLAMA,
-    KEY_BEARER_MUSE,
     KEY_BEARER_DEEPSEEK,
-    KEY_BEARER_OPENAI,
     KEY_BEARER_MISTRAL,
-    KEY_BEARER_GEMINI,
-    KEY_BEARER_CLAUDE,
-    /* A remembered endpoint: Ollama's host, port and model, and the Muse
-     * bridge's host.  Cloud endpoints are fixed, so they need no key. */
+    /* A remembered endpoint: Ollama's host, port and model.  Cloud endpoints
+     * are fixed, so they need no key. */
     KEY_HOST_OLLAMA,
     KEY_PORT_OLLAMA,
     KEY_MODEL_OLLAMA,
-    KEY_HOST_MUSE,
+    /* Keys of providers this firmware no longer has.  A file that still holds
+     * them is read, and they are dropped the next time it is written. */
+    KEY_RETIRED_MUSE_TOKEN,
+    KEY_RETIRED_OPENAI_TOKEN,
+    KEY_RETIRED_GEMINI_TOKEN,
+    KEY_RETIRED_CLAUDE_TOKEN,
+    KEY_RETIRED_MUSE_HOST,
     KEY_UNKNOWN
 };
 
@@ -40,9 +42,10 @@ static const char *const key_names[] = {
     "version", "ssid", "password", "provider", "host", "port", "model",
     "bearer_token", "connect_timeout_ms", "request_timeout_ms", "idle_timeout_ms",
     "max_predict", "system_prompt", "temperature", "utc_offset_minutes",
-    "bearer_token_ollama", "bearer_token_muse", "bearer_token_deepseek",
-    "bearer_token_openai", "bearer_token_mistral", "bearer_token_gemini",
-    "bearer_token_claude", "host_ollama", "port_ollama", "model_ollama", "host_muse"
+    "bearer_token_ollama", "bearer_token_deepseek", "bearer_token_mistral",
+    "host_ollama", "port_ollama", "model_ollama",
+    "bearer_token_muse", "bearer_token_openai", "bearer_token_gemini", "bearer_token_claude",
+    "host_muse"
 };
 
 _Static_assert(sizeof(key_names) / sizeof(key_names[0]) == (size_t)KEY_UNKNOWN,
@@ -52,12 +55,10 @@ _Static_assert((size_t)KEY_UNKNOWN <= 32u, "seen_keys cannot hold every key");
 /* The providers whose keys are remembered, in slot order.  This is also the
  * order of the bearer_token_<provider> key ids, so the id minus
  * KEY_BEARER_OLLAMA is the slot. */
-enum { TOKEN_SLOT_OLLAMA = 0, TOKEN_SLOT_MUSE = 1, TOKEN_SLOT_FIRST_CLOUD = 2 };
+enum { TOKEN_SLOT_OLLAMA = 0, TOKEN_SLOT_FIRST_CLOUD = 1 };
 
 static const char *const token_providers[] = {
-    AI_CONFIG_PROVIDER_OLLAMA, AI_CONFIG_PROVIDER_MUSE,  AI_CONFIG_PROVIDER_DEEPSEEK,
-    AI_CONFIG_PROVIDER_OPENAI, AI_CONFIG_PROVIDER_MISTRAL, AI_CONFIG_PROVIDER_GEMINI,
-    AI_CONFIG_PROVIDER_CLAUDE
+    AI_CONFIG_PROVIDER_OLLAMA, AI_CONFIG_PROVIDER_DEEPSEEK, AI_CONFIG_PROVIDER_MISTRAL
 };
 
 _Static_assert(sizeof(token_providers) / sizeof(token_providers[0]) == AI_CONFIG_TOKEN_SLOTS,
@@ -90,13 +91,8 @@ ai_config_status_t ai_config_init(ai_config_t *config) {
 static const ai_config_cloud_t clouds[] = {
     {AI_CONFIG_PROVIDER_DEEPSEEK, AI_CONFIG_DEEPSEEK_HOST,
      {AI_CONFIG_DEEPSEEK_MODEL_DEFAULT, AI_CONFIG_DEEPSEEK_MODEL_REASONER, NULL}},
-    {AI_CONFIG_PROVIDER_OPENAI, AI_CONFIG_OPENAI_HOST, {"gpt-6-astra", "gpt-6.1-sol", "gpt-6-luna"}},
     {AI_CONFIG_PROVIDER_MISTRAL, AI_CONFIG_MISTRAL_HOST,
      {"mistral-small-latest", "mistral-medium-latest", "mistral-large-latest"}},
-    {AI_CONFIG_PROVIDER_GEMINI, AI_CONFIG_GEMINI_HOST,
-     {"gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"}},
-    {AI_CONFIG_PROVIDER_CLAUDE, AI_CONFIG_CLAUDE_HOST,
-     {"claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"}},
 };
 
 _Static_assert(sizeof(clouds) / sizeof(clouds[0]) == AI_CONFIG_CLOUD_MAX, "AI_CONFIG_CLOUD_MAX is out of step");
@@ -152,8 +148,7 @@ int ai_config_cloud_model_known(const ai_config_cloud_t *cloud, const char *mode
 }
 
 static int known_provider(const char *provider) {
-    return strcmp(provider, AI_CONFIG_PROVIDER_OLLAMA) == 0 || strcmp(provider, AI_CONFIG_PROVIDER_MUSE) == 0 ||
-           ai_config_cloud_find(provider) != NULL;
+    return strcmp(provider, AI_CONFIG_PROVIDER_OLLAMA) == 0 || ai_config_cloud_find(provider) != NULL;
 }
 
 int ai_config_is_deepseek(const ai_config_t *config) {
@@ -295,17 +290,14 @@ ai_config_status_t ai_config_set_provider(ai_config_t *config, const char *provi
         return AI_CONFIG_OK;
     }
     /* The endpoint being left stays with its provider, like its key: the
-     * Ollama server address and model are the user's own typing, and the
-     * bridge's host is too.  Cloud endpoints are fixed, so there is nothing
-     * to keep for them. */
+     * Ollama server address and model are the user's own typing.  Cloud
+     * endpoints are fixed, so there is nothing to keep for them. */
     if (strcmp(config->provider, AI_CONFIG_PROVIDER_OLLAMA) == 0) {
         memcpy(config->ollama_host, config->host, sizeof(config->ollama_host));
         config->ollama_port = config->port;
         memcpy(config->ollama_model, config->model, sizeof(config->ollama_model));
-    } else if (strcmp(config->provider, AI_CONFIG_PROVIDER_MUSE) == 0) {
-        memcpy(config->muse_host, config->host, sizeof(config->muse_host));
     }
-    if (ai_config_cloud(config) != NULL || strcmp(config->provider, AI_CONFIG_PROVIDER_MUSE) == 0) {
+    if (ai_config_cloud(config) != NULL) {
         /* Nothing of the endpoint being left goes to the next one. */
         memset(config->host, 0, sizeof(config->host));
         config->port = AI_CONFIG_OLLAMA_PORT;
@@ -317,17 +309,6 @@ ai_config_status_t ai_config_set_provider(ai_config_t *config, const char *provi
     ai_config_set_provider_token(config, config->provider, config->bearer_token);
     if (ai_config_cloud_find(provider) != NULL) {
         use_cloud_endpoint(config, ai_config_cloud_find(provider));
-    } else if (strcmp(provider, AI_CONFIG_PROVIDER_MUSE) == 0) {
-        /* The bridge is the user's own machine, so only the port and the one
-         * model it serves are filled in; the host is the one remembered for
-         * it, or blank when none was ever typed. */
-        config->port = AI_CONFIG_MUSE_PORT;
-        memset(config->model, 0, sizeof(config->model));
-        memcpy(config->model, AI_CONFIG_MUSE_MODEL, strlen(AI_CONFIG_MUSE_MODEL) + 1u);
-        memset(config->host, 0, sizeof(config->host));
-        if (config->muse_host[0] != '\0') {
-            memcpy(config->host, config->muse_host, strlen(config->muse_host) + 1u);
-        }
     } else {
         /* Ollama: bring back the server this device talks to, if one was
          * ever entered.  A blank host means it never was, and the port
@@ -478,12 +459,8 @@ static ai_config_status_t parse_known(ai_config_parser_t *parser, int id, const 
             return copy_value(parser, id, parser->pending_token,
                               sizeof(parser->pending_token), value);
         case KEY_BEARER_OLLAMA:
-        case KEY_BEARER_MUSE:
         case KEY_BEARER_DEEPSEEK:
-        case KEY_BEARER_OPENAI:
         case KEY_BEARER_MISTRAL:
-        case KEY_BEARER_GEMINI:
-        case KEY_BEARER_CLAUDE:
             return copy_value(parser, id,
                               config->tokens[(size_t)id - (size_t)KEY_BEARER_OLLAMA],
                               AI_CONFIG_BEARER_TOKEN_CAPACITY, value);
@@ -500,11 +477,12 @@ static ai_config_status_t parse_known(ai_config_parser_t *parser, int id, const 
             return status;
         case KEY_MODEL_OLLAMA:
             return copy_value(parser, id, config->ollama_model, sizeof(config->ollama_model), value);
-        case KEY_HOST_MUSE:
-            if (*value == '\0') {
-                return fail(parser, AI_CONFIG_INVALID_VALUE, id);
-            }
-            return copy_value(parser, id, config->muse_host, sizeof(config->muse_host), value);
+        case KEY_RETIRED_MUSE_TOKEN:
+        case KEY_RETIRED_OPENAI_TOKEN:
+        case KEY_RETIRED_GEMINI_TOKEN:
+        case KEY_RETIRED_CLAUDE_TOKEN:
+        case KEY_RETIRED_MUSE_HOST:
+            return AI_CONFIG_OK;   /* read and dropped */
         case KEY_CONNECT_TIMEOUT:
             return parse_u32(parser, id, value, AI_CONFIG_CONNECT_TIMEOUT_MS_MIN,
                              AI_CONFIG_CONNECT_TIMEOUT_MS_MAX, &config->connect_timeout_ms);
@@ -803,8 +781,7 @@ static size_t token_lines_length(const ai_config_t *config) {
     return total;
 }
 
-/* One remembered-endpoint line per provider that has one: the Ollama host,
- * port and model, and the Muse bridge's host. */
+/* The remembered Ollama endpoint: host, port and model. */
 static size_t endpoint_lines_length(const ai_config_t *config) {
     size_t total = 0u;
 
@@ -816,9 +793,6 @@ static size_t endpoint_lines_length(const ai_config_t *config) {
         if (config->ollama_model[0] != '\0') {
             total += sizeof("model_ollama=") - 1u + strlen(config->ollama_model) + 1u;
         }
-    }
-    if (config->muse_host[0] != '\0') {
-        total += sizeof("host_muse=") - 1u + strlen(config->muse_host) + 1u;
     }
     return total;
 }
@@ -838,11 +812,6 @@ static void append_endpoint_lines(char *destination, size_t *offset, const ai_co
             append_text(destination, offset, config->ollama_model);
             destination[(*offset)++] = '\n';
         }
-    }
-    if (config->muse_host[0] != '\0') {
-        append_text(destination, offset, "host_muse=");
-        append_text(destination, offset, config->muse_host);
-        destination[(*offset)++] = '\n';
     }
 }
 
@@ -877,8 +846,7 @@ ai_config_status_t ai_config_serialize(const ai_config_t *config, char *destinat
         }
     }
     if (!serializable_text(config->ollama_host, sizeof(config->ollama_host), 1) ||
-        !serializable_text(config->ollama_model, sizeof(config->ollama_model), 1) ||
-        !serializable_text(config->muse_host, sizeof(config->muse_host), 1)) {
+        !serializable_text(config->ollama_model, sizeof(config->ollama_model), 1)) {
         *length = 0u;
         return AI_CONFIG_INVALID_VALUE;
     }

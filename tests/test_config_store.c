@@ -43,7 +43,7 @@ static void fill(ai_config_t *config) {
     ai_config_init(config);
     strcpy(config->ssid, "Lab WiFi");
     strcpy(config->password, SECRET_PASSWORD);
-    strcpy(config->provider, "muse");
+    strcpy(config->provider, "ollama");
     strcpy(config->host, "192.0.2.7");
     config->port = 8080u;
     strcpy(config->model, "small:model");
@@ -61,7 +61,7 @@ static void check_filled(const ai_config_t *config) {
     CHECK(config->version == AI_CONFIG_VERSION);
     CHECK_STR_EQ(config->ssid, "Lab WiFi");
     CHECK_STR_EQ(config->password, SECRET_PASSWORD);
-    CHECK_STR_EQ(config->provider, "muse");
+    CHECK_STR_EQ(config->provider, "ollama");
     CHECK_STR_EQ(config->host, "192.0.2.7");
     CHECK(config->port == 8080u);
     CHECK_STR_EQ(config->model, "small:model");
@@ -161,7 +161,6 @@ static void check_maximum_size_round_trip(void) {
     }
     memset(saved.ollama_host, 'o', sizeof(saved.ollama_host) - 1u);
     memset(saved.ollama_model, 'n', sizeof(saved.ollama_model) - 1u);
-    memset(saved.muse_host, 'u', sizeof(saved.muse_host) - 1u);
     saved.ollama_port = 8080u;
     saved.port = 65535u;
     saved.connect_timeout_ms = AI_CONFIG_CONNECT_TIMEOUT_MS_MAX;

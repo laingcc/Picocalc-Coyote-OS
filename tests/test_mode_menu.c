@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <string.h>
@@ -13,6 +14,8 @@
 #include "test_util.h"
 #include "editor/text_mode.h"
 #include "time/time_service.h"
+#include "agent/agent_tools.h"
+#include "script/script_mode.h"
 
 /*
  * The HOME mode menu and the Connection settings it opens, run for real:
@@ -126,6 +129,9 @@ static wifi_state_t wifi_state;
 static bool chat_active;
 static deepseek_start_t deepseek_ready;
 
+static ollama_provider_t scratch_provider;
+ollama_provider_t *app_services_scratch_provider(void) { return &scratch_provider; }
+
 void app_services_poll(void) {}
 
 int app_services_configure(const ai_config_t *config) {
@@ -145,9 +151,14 @@ int app_services_wifi_scan_at(size_t i, char *ssid_buf, int *rssi) {
     return -1;
 }
 
+static provider_event_callback_t chat_callback;
+static char last_sent[600];
+
 int app_services_chat_start(const ollama_message_t *messages, size_t message_count,
                             provider_event_callback_t callback, void *context) {
-    (void)messages; (void)message_count; (void)callback; (void)context;
+    (void)context;
+    chat_callback = callback;
+    if (message_count > 0u) snprintf(last_sent, sizeof(last_sent), "%s", messages[message_count - 1u].content);
     chat_start_calls++;
     chat_active = true;
     return 0;
@@ -163,8 +174,12 @@ http_stream_error_t app_services_chat_error(void) { return HTTP_STREAM_ERROR_CAN
 int app_services_chat_status_code(void) { return 0; }
 
 /* chat_mode.c is built with config_store_load/save renamed to these. */
+static ai_config_t loaded_config;
+static bool use_loaded_config;
+
 ai_config_status_t chat_mode_test_load(ai_config_t *config, const char *dir) {
-    (void)config; (void)dir;
+    (void)dir;
+    if (use_loaded_config) *config = loaded_config;
     return AI_CONFIG_OK;
 }
 
@@ -183,6 +198,24 @@ int time_service_label(int utc_offset_minutes, char *buffer, size_t capacity) {
 
 void text_mode_redraw() { text_redraws++; }
 void script_mode_run_menu(void) {}
+void script_mode_repl(void) {}
+
+/* What the agent's script "does": the test sets what it prints and how it ends. */
+static int agent_runs;
+static char agent_source[200], agent_output[100], agent_error[100];
+static script_status_t agent_status;
+script_status_t script_mode_run_agent(const char *source, size_t length, unsigned time_limit_ms,
+                                      char *output, size_t output_capacity, size_t *output_length,
+                                      char *message, size_t message_capacity, bool *stopped_by_user) {
+    (void)time_limit_ms; (void)output_capacity;
+    agent_runs++;
+    snprintf(agent_source, sizeof(agent_source), "%.*s", (int)length, source);
+    strcpy(output, agent_output);
+    *output_length = strlen(agent_output);
+    snprintf(message, message_capacity, "%s", agent_error);
+    *stopped_by_user = false;
+    return agent_status;
+}
 void sound_play(sound_type_t snd) { (void)snd; }
 void sound_set_enabled(bool enabled) { (void)enabled; }
 bool sound_is_enabled() { return false; }
@@ -479,7 +512,7 @@ static void check_deepseek_setup(void) {
     script_begin();
     press(KEY_DOWN); press(KEY_ENTER);  /* F5 > Provider */
     press(SNAP);
-    press_times(KEY_DOWN, 2); press(KEY_ENTER);  /* past ollama and muse: deepseek */
+    press(KEY_DOWN); press(KEY_ENTER);  /* past ollama: deepseek */
     press(SNAP);
     press(KEY_DOWN); press(KEY_ENTER);  /* Connection settings */
     press_times(KEY_DOWN, ROW_API_KEY); press(KEY_ENTER);
@@ -591,40 +624,80 @@ static void check_usb_disk_row(void) {
     CHECK(ui_get_current_mode() == MODE_CALCULATOR);
 }
 
-/* Muse is picked like any other provider and brings the bridge's port and its
- * one model.  The key it then takes is the single credential setting the cloud
- * providers use too, so there is nothing extra to fill in for a bridge. */
-static void check_muse_provider_setup(void) {
-    int before_configure = configure_calls, before_save = save_calls;
+/* A reply with a ```lua block is run and its output goes back; the loop is
+ * bounded; a reply without one ends it. */
+static void reply(const char *text) {
+    provider_event_t content = {PROVIDER_EVENT_CONTENT, text, strlen(text)};
+    provider_event_t done = {PROVIDER_EVENT_DONE, NULL, 0u};
 
-    script_begin();
-    open_settings_from(MODE_CHAT);
-    press(KEY_ENTER);                   /* Provider: the first row */
-    press(SNAP);                        /* the list, with Muse in it */
-    /* Up to the top of the list, then one down to muse: the cursor starts on
-     * whichever provider is in force. */
-    press_times(KEY_UP, 4); press(KEY_DOWN); press(KEY_ENTER);
-    press(SNAP);                        /* where Host goes */
-    press(KEY_ENTER);                   /* dismiss it */
-    press(SNAP);                        /* the settings, now on muse */
-    press_times(KEY_DOWN, ROW_APPLY); press(KEY_ENTER);   /* Apply & connect */
-    ui_show_mode_menu();
+    chat_callback(NULL, &content);
+    chat_callback(NULL, &done);
+    chat_active = false;
+}
 
-    CHECK(script_consumed());
-    CHECK(snapshot_count == 3);
-    CHECK(shows(snapshots[0], " PROVIDER "));
-    CHECK(shows(snapshots[0], " ollama "));
-    CHECK(shows(snapshots[0], " muse "));
-    CHECK(shows(snapshots[1], " MUSE BRIDGE "));
-    CHECK(shows(snapshots[1], " Host: the bridge machine "));
-    CHECK(shows(snapshots[2], " Provider: muse "));
-    CHECK(shows(snapshots[2], " Port: 8765 "));
-    CHECK(shows(snapshots[2], " Model: muse "));
-    CHECK(configure_calls == before_configure + 1);
-    CHECK(save_calls == before_save + 1);
-    CHECK_STR_EQ(configured.provider, "muse");
-    CHECK(configured.port == 8765u);
-    CHECK_STR_EQ(configured.model, "muse");
+static void check_agent_loop(void) {
+    int starts;
+
+    ai_config_init(&loaded_config);
+    strcpy(loaded_config.host, "10.0.0.5");
+    strcpy(loaded_config.model, "m");
+    use_loaded_config = true;
+    chat_mode_reload_settings();
+    use_loaded_config = false;
+    wifi_state = WIFI_STATE_ONLINE;
+    chat_active = false;
+    agent_tools_set_enabled(true);
+
+    /* One script, then the answer. */
+    strcpy(agent_output, "42\n");
+    agent_error[0] = '\0';
+    agent_status = SCRIPT_OK;
+    starts = chat_start_calls;
+    chat_mode_handle_input('g'); chat_mode_handle_input(KEY_ENTER);
+    CHECK(chat_start_calls == starts + 1);
+    reply("Let me check.\n```lua\nprint(6*7)\n```");
+    chat_mode_handle_input(-1);
+    CHECK(agent_runs == 1);
+    CHECK_STR_EQ(agent_source, "print(6*7)\n");
+    CHECK(chat_start_calls == starts + 2);
+    CHECK_STR_EQ(last_sent, "Output:\n42");
+    reply("It is 42.");
+    chat_mode_handle_input(-1);
+    CHECK(agent_runs == 1 && chat_start_calls == starts + 2);
+
+    /* A script that fails reports its error to the model. */
+    agent_status = SCRIPT_ERROR;
+    strcpy(agent_error, "agent:1: oops");
+    agent_output[0] = '\0';
+    chat_mode_handle_input('g'); chat_mode_handle_input(KEY_ENTER);
+    reply("```lua\nerror('oops')\n```");
+    chat_mode_handle_input(-1);
+    CHECK_STR_EQ(last_sent, "Error: agent:1: oops");
+    reply("Sorry.");
+    chat_mode_handle_input(-1);
+
+    /* A model that keeps asking is stopped after AGENT_MAX_STEPS scripts. */
+    agent_status = SCRIPT_OK;
+    strcpy(agent_output, "again");
+    agent_runs = 0;
+    starts = chat_start_calls;
+    chat_mode_handle_input('g'); chat_mode_handle_input(KEY_ENTER);
+    for (int i = 0; i < AGENT_MAX_STEPS + 2; i++) {
+        reply("```lua\nprint('again')\n```");
+        chat_mode_handle_input(-1);
+    }
+    CHECK(agent_runs == AGENT_MAX_STEPS);
+    CHECK(chat_start_calls == starts + 1 + AGENT_MAX_STEPS);
+    CHECK(shows(screen, "script limit reached"));
+
+    /* With the tools off a script block is just text. */
+    agent_tools_set_enabled(false);
+    agent_runs = 0;
+    starts = chat_start_calls;
+    chat_mode_handle_input('g'); chat_mode_handle_input(KEY_ENTER);
+    reply("```lua\nprint(1)\n```");
+    chat_mode_handle_input(-1);
+    CHECK(agent_runs == 0 && chat_start_calls == starts + 1);
 }
 
 void test_mode_menu(void) {
@@ -642,6 +715,6 @@ void test_mode_menu(void) {
     check_apply_cancels_a_streaming_reply();
     check_deepseek_setup();
     check_usb_disk_row();
-    check_muse_provider_setup();
     check_wifi_dialog();
+    check_agent_loop();
 }

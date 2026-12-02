@@ -16,10 +16,7 @@ from pathlib import Path
 
 CLOUDS = {
     "deepseek": ("api.deepseek.com", "deepseek-chat", ("deepseek-chat", "deepseek-reasoner")),
-    "openai": ("api.openai.com", "gpt-6-astra", ("gpt-6-astra", "gpt-6.1-sol", "gpt-6-luna")),
     "mistral": ("api.mistral.ai", "mistral-small-latest", ("mistral-small-latest", "mistral-medium-latest", "mistral-large-latest")),
-    "gemini": ("generativelanguage.googleapis.com", "gemini-3.8-flash", ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite")),
-    "claude": ("api.anthropic.com", "claude-opus-5-5", ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5")),
 }
 DEFAULTS = {
     "version": "1", "ssid": "", "password": "", "provider": "ollama", "host": "",

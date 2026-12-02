@@ -39,16 +39,21 @@ size_t chat_request_convert(const chat_message_t *messages,
                             size_t capacity);
 
 /*
- * Measure context.  It embeds a scratch ollama_provider_t, so firmware must
- * declare it as a static or global object, never as a stack local.  config
- * supplies the model name and max_predict at the time of each measurement.
+ * Measure context.  It builds each request into a scratch ollama_provider_t
+ * that the caller supplies, so that the firmware does not keep a buffer of its
+ * own just for this: services/app_services.c lends the one its chat requests
+ * use.  The scratch is written whenever a measurement is made, so it must not
+ * be in use for anything else then.  Firmware must declare the context as a
+ * static or global object, never as a stack local.  config supplies the model
+ * name and max_predict at the time of each measurement.
  */
 typedef struct {
     const ai_config_t *config;
-    ollama_provider_t scratch;
+    ollama_provider_t *scratch;
 } chat_request_measure_t;
 
-void chat_request_measure_init(chat_request_measure_t *measure, const ai_config_t *config);
+void chat_request_measure_init(chat_request_measure_t *measure, const ai_config_t *config,
+                               ollama_provider_t *scratch);
 
 /*
  * context is a chat_request_measure_t.  pending_user, when not NULL, must be
