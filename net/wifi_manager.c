@@ -1,4 +1,4 @@
-#include "ai/wifi_manager.h"
+#include "net/wifi_manager.h"
 
 #include <string.h>
 

@@ -54,7 +54,7 @@ static const key_def_t LAYOUT[58] = {
     /* row 2: OFF, MEMO, EXPENSE, WORLD, HOME, CALC/CONV, SECRET ▼ */
     [12] = {K_NONE},                                        /* OFF: kept for sleep */
     [13] = {KEY_F6}, [14] = {KEY_TAB}, [15] = {K_CTRL}, [16] = {KEY_HOME},
-    [17] = {K_NONE},                                        /* CALC/CONV: free */
+    [17] = {KEY_F10},                                       /* CALC/CONV: the global settings */
     [18] = {KEY_DOWN},
     /* Q..P: 2nd = digits, SMBL = the symbols above them on a PC keyboard */
     [19] = {'q', 0, '1', '!'}, [20] = {'w', 0, '2', '@'}, [21] = {'e', 0, '3', '#'},

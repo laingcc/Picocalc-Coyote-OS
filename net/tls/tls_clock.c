@@ -9,7 +9,7 @@
 #include "time/time_service.h"
 
 /*
- * The clocks mbedTLS is built to use (see tls/mbedtls_config.h).
+ * The clocks mbedTLS is built to use (see net/tls/mbedtls_config.h).
  *
  * coyote_tls_time is the only source of wall time for certificate checks.  It
  * reports the time only once SNTP has set it since boot; a time restored from

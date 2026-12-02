@@ -50,11 +50,14 @@ int ui_get_active_tab_idx();
 void ui_add_to_history(int tab_idx, const char* expression, double result);
 void ui_redraw_tab_content();
 void ui_redraw_input_only();
-void ui_show_menu();
+void ui_show_global_menu(void);
 void ui_show_mode_menu();
 void ui_show_graph_menu();
 /* Show a one-line notice (up to 20 characters) briefly, then redraw the mode. */
 void ui_show_notice(const char* text);
+/* A full-screen page of text, for help.  Up/Down scroll when it is longer than
+ * the screen; Esc, Enter or Backspace close it.  The caller redraws its mode. */
+void ui_show_help_page(const char* title, const char* const* lines, int count);
 
 /*
  * The USB disk mode.  The mode menu asks for it and main.c runs it, because
@@ -69,9 +72,18 @@ void ui_bt_keyboard_show(const char *text);
 void ui_bt_keyboard_done(void);
 #endif
 bool ui_show_file_menu(const char* directory, char* out_filename, int max_len);
+/* The same, listing only names that end in suffix (NULL for all). */
+bool ui_show_file_menu_matching(const char* directory, const char* suffix, const char* title,
+                                char* out_filename, int max_len);
+/* Let background work (networking) run; for long loops that own the screen. */
+void ui_poll_background(void);
 bool ui_show_save_prompt(char* out_filename, int max_len);
+/* The same, starting with initial already typed in. */
+bool ui_show_save_prompt_with(const char* initial, char* out_filename, int max_len);
 /* Modal text prompt; false if cancelled, leaving out untouched. */
 bool ui_show_input_dialog(const char* title, char* out, int max_len, unsigned flags);
+/* The same, starting with initial (may be NULL) already typed in. */
+bool ui_show_input_dialog_with(const char* title, const char* initial, char* out, int max_len, unsigned flags);
 /* Modal pick list of up to 16 labels; returns the chosen index or -1.  The
  * caller redraws whatever the menu covered. */
 int ui_show_list_menu(const char* title, const char* const* labels, int count, int sel);

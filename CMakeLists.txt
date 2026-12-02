@@ -30,7 +30,11 @@ set(COYOTE_SOURCES
         platform/pico/pico_storage.c
         UI/ui.c
         UI/chat_mode.c
-        text_mode.c
+        editor/text_mode.c
+        editor/text_edit.c
+        calc/calc_vars.c
+        script/script.c
+        script/script_mode.c
         keyboard_definition.h
         tinyexpr/tinyexpr.c
         config.h
@@ -38,7 +42,7 @@ set(COYOTE_SOURCES
         ai/config_store.c
         ai/conv_store.c
         ai/json_stream.c
-        ai/http_parser.c
+        net/http_parser.c
         ai/ollama_provider.c
         ai/sse_provider.c
         ai/openai_compat.c
@@ -50,12 +54,12 @@ set(COYOTE_SOURCES
         ai/chat_request.c
         ai/chat_settings.c
         ai/chat_layout.c
-        ai/wifi_manager.c
-        ai/wifi_scan.c
+        net/wifi_manager.c
+        net/wifi_scan.c
         time/time_sync.c
         time/time_service.c
-        ai/http_stream.c
-        ai/app_services.c
+        net/http_stream.c
+        services/app_services.c
         storage/export.c
         storage/file_store.c
         storage/screenshot.c
@@ -72,7 +76,7 @@ if (COYOTE_NO_AI)
         ai/config_store.c
         ai/conv_store.c
         ai/json_stream.c
-        ai/http_parser.c
+        net/http_parser.c
         ai/ollama_provider.c
         ai/sse_provider.c
         ai/openai_compat.c
@@ -84,10 +88,10 @@ if (COYOTE_NO_AI)
         ai/chat_request.c
         ai/chat_settings.c
         ai/chat_layout.c
-        ai/wifi_manager.c
-        ai/wifi_scan.c
-        ai/http_stream.c
-        ai/app_services.c
+        net/wifi_manager.c
+        net/wifi_scan.c
+        net/http_stream.c
+        services/app_services.c
         time/time_sync.c
         time/time_service.c
         storage/export.c
@@ -98,15 +102,24 @@ endif()
 
 add_executable(coyote ${COYOTE_SOURCES})
 
+# Lua, for scripts (the lua/ submodule; see script/lua_sources.cmake for the
+# parts used).  Its recursion limit is lowered for the small stack.
+include(${CMAKE_CURRENT_LIST_DIR}/script/lua_sources.cmake)
+target_sources(coyote PRIVATE ${COYOTE_LUA_SOURCES})
+target_include_directories(coyote PRIVATE ${CMAKE_CURRENT_LIST_DIR}/lua)
+target_compile_definitions(coyote PRIVATE LUAI_MAXCCALLS=40)
+set_source_files_properties(${COYOTE_LUA_SOURCES} PROPERTIES COMPILE_OPTIONS "-w")
+
 if (PICO_CYW43_SUPPORTED)
     target_sources(coyote PRIVATE
         bt/bt_hid.c
         bt/bt_hid_pico.c
+        bt/bt_name.c
         bt/bt_hid_keycode.c
     )
     target_compile_definitions(coyote PRIVATE COYOTE_HAS_BT=1)
     if (COYOTE_NO_AI)
-        target_sources(coyote PRIVATE ai/app_services.c)
+        target_sources(coyote PRIVATE services/app_services.c)
     endif()
     target_include_directories(coyote PRIVATE ${CMAKE_CURRENT_LIST_DIR}/bt)
     target_link_libraries(coyote PRIVATE
@@ -177,7 +190,7 @@ if (TARGET pico_cyw43_arch_lwip_poll)
 #define LWIP_NETCONN                0
 
 /* lwIP allocates from its own fixed pools, never the C heap.  The heap also
- * serves mbedTLS (tls/mbedtls_config.h): a TLS connection needs about 50 KB
+ * serves mbedTLS (net/tls/mbedtls_config.h): a TLS connection needs about 50 KB
  * at the peak of its handshake, most of it the 16 KB record buffer, the
  * parsed certificates and the RSA arithmetic. */
 #define MEM_LIBC_MALLOC             0
@@ -223,7 +236,7 @@ if (TARGET pico_cyw43_arch_lwip_poll)
 
 /* TLS for the DeepSeek provider: lwIP's altcp layer over mbedTLS.  The peer's
  * certificate must verify; lwIP's default would only ask for one.
- * ai/app_services.c refuses to build if this is weakened. */
+ * services/app_services.c refuses to build if this is weakened. */
 #define LWIP_ALTCP                  1
 #define LWIP_ALTCP_TLS              1
 #define LWIP_ALTCP_TLS_MBEDTLS      1
@@ -252,9 +265,9 @@ void time_service_on_sntp(uint32_t epoch);
 ]=])
     # Copy only when the content changes so reconfiguring does not rebuild lwIP.
     configure_file(${COYOTE_GENERATED_DIR}/lwipopts.h.in ${COYOTE_GENERATED_DIR}/lwipopts.h COPYONLY)
-    # tls/ holds mbedtls_config.h, which the SDK's mbedTLS build looks up by name.
-    target_include_directories(coyote PRIVATE ${COYOTE_GENERATED_DIR} ${CMAKE_CURRENT_LIST_DIR}/tls)
-    target_sources(coyote PRIVATE tls/tls_trust.c tls/tls_clock.c)
+    # net/tls/ holds mbedtls_config.h, which the SDK's mbedTLS build looks up by name.
+    target_include_directories(coyote PRIVATE ${COYOTE_GENERATED_DIR} ${CMAKE_CURRENT_LIST_DIR}/net/tls)
+    target_sources(coyote PRIVATE net/tls/tls_trust.c net/tls/tls_clock.c)
     target_compile_definitions(coyote PRIVATE COYOTE_HAS_WIFI=1)
     target_link_libraries(coyote PRIVATE pico_cyw43_arch_lwip_poll pico_lwip_sntp pico_lwip_mbedtls pico_mbedtls)
 else()

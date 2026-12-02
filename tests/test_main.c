@@ -65,6 +65,10 @@ void test_time_sync(void);
 void test_mode_menu(void);
 void test_usb_disk(void);
 void test_bt_hid_keycode(void);
+void test_bt_name(void);
+void test_text_edit(void);
+void test_calc_vars(void);
+void test_script(void);
 
 int main(void) {
     test_json_stream();
@@ -91,6 +95,10 @@ int main(void) {
     test_mode_menu();
     test_usb_disk();
     test_bt_hid_keycode();
+    test_bt_name();
+    test_text_edit();
+    test_calc_vars();
+    test_script();
 
     printf("%d checks, %d failures\n", g_tests_run, g_tests_failed);
     return g_tests_failed == 0 ? 0 : 1;

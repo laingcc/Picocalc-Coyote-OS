@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <pico/stdio.h>
 #include "i2ckbd.h"
+#include "keyboard_definition.h"
 
 static uint8_t i2c_inited = 0;
 static int raw_key = -1;
@@ -43,6 +44,9 @@ int read_i2c_kbd() {
         if (buff == 0x7e03)ctrlheld = 0;
         else if (buff == 0x7e02) {
             ctrlheld = 1;
+        } else if ((buff >> 8) == KEY_MOD_CTRL) {
+            /* The keyboard's own Ctrl code: 1 pressed, 2 held, 3 released. */
+            ctrlheld = (buff & 0xff) != 3;
         } else if ((buff & 0xff) == 1) {//pressed
             c = buff >> 8;
             int realc = -1;

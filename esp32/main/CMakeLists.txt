@@ -1,5 +1,5 @@
 # The shared firmware, built for the ESP32-S3 without the AI stack
-# (milestone 1: calculator and editor; see docs/plans/2026-11-30-esp32-port.md).
+# (milestone 1: calculator and editor).
 set(ROOT ${CMAKE_CURRENT_LIST_DIR}/../..)
 
 idf_component_register(
@@ -7,7 +7,11 @@ idf_component_register(
         # shared
         ${ROOT}/main.c
         ${ROOT}/UI/ui.c
-        ${ROOT}/text_mode.c
+        ${ROOT}/editor/text_mode.c
+        ${ROOT}/editor/text_edit.c
+        ${ROOT}/calc/calc_vars.c
+        ${ROOT}/script/script.c
+        ${ROOT}/script/script_mode.c
         ${ROOT}/tinyexpr/tinyexpr.c
         ${ROOT}/storage/file_store.c
         ${ROOT}/storage/screenshot.c
@@ -28,6 +32,12 @@ idf_component_register(
         driver esp_driver_spi esp_driver_gpio esp_timer fatfs wear_levelling vfs
 )
 
-target_compile_definitions(${COMPONENT_LIB} PRIVATE COYOTE_NO_AI=1)
+target_compile_definitions(${COMPONENT_LIB} PRIVATE COYOTE_NO_AI=1 LUAI_MAXCCALLS=40)
+
+# Lua, for scripts (the lua/ submodule; see script/lua_sources.cmake for the parts used).
+include(${ROOT}/script/lua_sources.cmake)
+target_sources(${COMPONENT_LIB} PRIVATE ${COYOTE_LUA_SOURCES})
+target_include_directories(${COMPONENT_LIB} PRIVATE ${ROOT}/lua)
+set_source_files_properties(${COYOTE_LUA_SOURCES} PROPERTIES COMPILE_OPTIONS "-w")
 # tinyexpr is upstream code: its warnings are not ours to fix.
 set_source_files_properties(${ROOT}/tinyexpr/tinyexpr.c PROPERTIES COMPILE_OPTIONS "-w")

@@ -1,4 +1,4 @@
-#include "ai/app_services.h"
+#include "services/app_services.h"
 
 #if defined(COYOTE_NO_AI) && COYOTE_NO_AI
 
@@ -39,7 +39,7 @@ int app_services_radio_ensure(void) {
 #include "lwip/ip_addr.h"
 #include "lwip/pbuf.h"
 #include "mbedtls/ssl.h"
-#include "tls/tls_trust.h"
+#include "net/tls/tls_trust.h"
 
 /* lwIP's TLS layer takes its verification mode from this build option, and
  * defaults it to "optional", which would complete a handshake with a peer
@@ -386,7 +386,7 @@ static int net_tcp_connect(void *context, uint16_t port) {
  * set, no connection is attempted at all.
  *
  * The certificate dates are checked against the clock mbedTLS is built to use
- * (tls/tls_clock.c), which only knows the time once SNTP has set it.
+ * (net/tls/tls_clock.c), which only knows the time once SNTP has set it.
  */
 static int net_tls_connect(void *context, const char *host, uint16_t port) {
     struct altcp_pcb *pcb;

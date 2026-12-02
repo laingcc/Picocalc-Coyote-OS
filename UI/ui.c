@@ -5,11 +5,17 @@
 #include <stdio.h>
 #include <math.h>
 #include "tinyexpr/tinyexpr.h"
+#include "calc/calc_vars.h"
+#include "script/script_mode.h"
 #include "pwm_sound/pwm_sound.h"
 #include "keyboard_definition.h"
-#include "text_mode.h"
+#include "editor/text_mode.h"
 #include "chat_mode.h"
 #include "dirent.h"
+#if COYOTE_HAS_BT
+#include "bt/bt_name.h"
+#define BT_NAME_DIR "/coyote"
+#endif
 
 #define MENU_W 22
 #define MENU_H 6
@@ -98,10 +104,15 @@ static void draw_input_field(int x, int y, int w, int row, const char* text, int
     lcd_print_char_at(BLACK, WHITE, '_', 0, fx + dlen*8, fy);
 }
 
-bool ui_show_input_dialog(const char* title, char* out, int max_len, unsigned flags) {
+bool ui_show_input_dialog_with(const char* title, const char* initial, char* out, int max_len, unsigned flags) {
     int x = MENU_X, y = (LCD_HEIGHT - 5*12)/2, maxd = MENU_W - 3;
     char input[UI_INPUT_MAX + 1] = {0};
     int len = 0;
+    if (initial) {
+        /* Start from the given text, which the user may edit or replace. */
+        while (initial[len] && len < max_len - 1 && len < UI_INPUT_MAX) { input[len] = initial[len]; len++; }
+        input[len] = '\0';
+    }
     bool masked = (flags & UI_INPUT_MASKED) != 0, done = false, ok = false;
     draw_menu_frame(x, y, MENU_W, 5, title);
     draw_input_field(x, y, MENU_W, 2, input, maxd, masked);
@@ -127,6 +138,10 @@ bool ui_show_input_dialog(const char* title, char* out, int max_len, unsigned fl
     /* Wiped whether or not it was masked: it may have been a password. */
     memset(input, 0, sizeof(input));
     return ok;
+}
+
+bool ui_show_input_dialog(const char* title, char* out, int max_len, unsigned flags) {
+    return ui_show_input_dialog_with(title, NULL, out, max_len, flags);
 }
 
 static bool run_input_dialog(const char* title, char* out, int max_len) {
@@ -210,8 +225,7 @@ void ui_add_to_history(int idx, const char* expr, double result) {
 static void draw_graph_fn(const char* expr, int color) {
     if (!expr || !expr[0]) return;
     double x_val;
-    te_variable vars[] = {{"x", &x_val}};
-    te_expr *e = te_compile(expr, vars, 1, 0);
+    te_expr *e = calc_compile(expr, "x", &x_val);
     if (!e) return;
     int last_sy = -1;
     for (int sx = 0; sx < 320; sx++) {
@@ -233,8 +247,7 @@ static void draw_graph_fn(const char* expr, int color) {
 void ui_draw_graph(const char* expr) {
     if (!expr || !expr[0]) return;
     double x_val;
-    te_variable vars[] = {{"x", &x_val}};
-    te_expr *e = te_compile(expr, vars, 1, 0);
+    te_expr *e = calc_compile(expr, "x", &x_val);
     if (!e) {
         set_current_x(0); set_current_y(20);
         lcd_print_string("Graph Error");
@@ -293,7 +306,7 @@ void ui_redraw_tab_content() {
         for (int i = 0; i < ctx->history_count; i++) {
             char buf[64];
             lcd_print_string(ctx->history[i].expression);
-            sprintf(buf, "\n = %f\n", ctx->history[i].result);
+            snprintf(buf, sizeof(buf), "\n = %.10g\n", ctx->history[i].result);
             lcd_print_string(buf);
         }
         lcd_print_string("> "); lcd_print_string(ctx->current_input);
@@ -407,20 +420,92 @@ void ui_show_notice(const char* text) {
     redraw_current_mode();
 }
 
-void ui_show_menu() {
-    MenuItem items[2];
-    while (1) {
-        snprintf(items[0].label, 32, " %s Beeps ", sound_is_enabled() ? "Disable" : "Enable ");
-        strcpy(items[1].label, " Reboot ");
-        int sel = run_menu(MENU_X, MENU_Y, MENU_W, MENU_H, " SETTINGS ", items, 2, 0);
-        if (sel == 0) sound_set_enabled(!sound_is_enabled());
-        else if (sel == 1) { lcd_clear(); lcd_print_string("Rebooting...\n"); plat_sleep_ms(500); plat_reboot_to_bootloader(); }
-        else break;
+static void help_row(int row, const char *text, bool bar) {
+    int width = LCD_WIDTH / 8;
+    for (int i = 0; i < width; i++) {
+        char ch = text && text[i] ? text[i] : ' ';
+        if (!ch) ch = ' ';
+        lcd_print_char_at(bar ? WHITE : BLACK, bar ? BLACK : WHITE, ch, 0, i * 8, row * 12);
+        if (text && !text[i]) text = NULL;
     }
-    ui_redraw_tab_content();
 }
 
-bool ui_show_file_menu(const char* dir, char* out, int max_len) {
+void ui_show_help_page(const char* title, const char* const* lines, int count) {
+    int area = LCD_HEIGHT / 12 - 2, top = 0, drawn = -1;
+    while (1) {
+        if (top != drawn) {
+            lcd_clear();
+            help_row(0, title, true);
+            for (int r = 0; r < area; r++) help_row(1 + r, top + r < count ? lines[top + r] : "", false);
+            help_row(area + 1, count > area ? " Up/Down: scroll   Esc: close" : " Esc: close", true);
+            drawn = top;
+        }
+        ui_idle();
+        int c = lcd_getc(0);
+        if (c == KEY_UP && top > 0) top--;
+        else if (c == KEY_DOWN && top + area < count) top++;
+        else if (c == KEY_ESC || c == KEY_ENTER || c == KEY_BACKSPACE) return;
+        else plat_sleep_ms(20);
+    }
+}
+
+/* The settings that belong to the device, not to a mode: opened with F10 from
+ * any mode.  Whatever it draws over is repainted when it closes. */
+void ui_show_global_menu(void) {
+    enum { ROW_WIFI, ROW_SCRIPT, ROW_BEEPS, ROW_BT_NAME, ROW_BOOTLOADER };
+    const char *labels[5];
+    int rows[5], count, sel = 0;
+    char beeps[24], btname[UI_LIST_MENU_W];
+
+    while (1) {
+        count = 0;
+        snprintf(beeps, sizeof(beeps), " %s beeps ", sound_is_enabled() ? "Disable" : "Enable");
+#ifndef COYOTE_NO_AI
+        labels[count] = " Wi-Fi settings "; rows[count++] = ROW_WIFI;
+#endif
+        labels[count] = " Run script "; rows[count++] = ROW_SCRIPT;
+        labels[count] = beeps; rows[count++] = ROW_BEEPS;
+#if COYOTE_HAS_BT
+        snprintf(btname, sizeof(btname), " Bluetooth name: %s ", bt_name_get());
+        labels[count] = btname; rows[count++] = ROW_BT_NAME;
+#else
+        (void)btname;
+#endif
+        labels[count] = " Reboot to bootloader "; rows[count++] = ROW_BOOTLOADER;
+        redraw_current_mode();
+        sel = ui_show_list_menu(" SETTINGS ", labels, count, sel);
+        if (sel < 0) break;
+        if (rows[sel] == ROW_BEEPS) sound_set_enabled(!sound_is_enabled());
+        else if (rows[sel] == ROW_SCRIPT) script_mode_run_menu();
+#ifndef COYOTE_NO_AI
+        else if (rows[sel] == ROW_WIFI) chat_mode_show_wifi_settings();
+#endif
+#if COYOTE_HAS_BT
+        else if (rows[sel] == ROW_BT_NAME) {
+            char entered[BT_NAME_MAX + 1];
+            strcpy(entered, bt_name_get());
+            redraw_current_mode();
+            if (ui_show_input_dialog(" BLUETOOTH NAME ", entered, sizeof(entered), UI_INPUT_ANY_CHAR) &&
+                bt_name_set(entered) && !bt_name_save(BT_NAME_DIR)) {
+                ui_show_notice("Name not saved");
+            }
+        }
+#endif
+        else if (rows[sel] == ROW_BOOTLOADER) {
+            lcd_clear(); lcd_print_string("Rebooting...\n"); plat_sleep_ms(500); plat_reboot_to_bootloader();
+        }
+    }
+    redraw_current_mode();
+}
+
+static bool has_suffix(const char *name, const char *suffix) {
+    size_t n = strlen(name), m = suffix ? strlen(suffix) : 0;
+    return m == 0 || (n >= m && strcmp(name + n - m, suffix) == 0);
+}
+
+void ui_poll_background(void) { ui_idle(); }
+
+bool ui_show_file_menu_matching(const char* dir, const char* suffix, const char* title, char* out, int max_len) {
     MenuItem items[MAX_MENU_ITEMS];
     char fnames[MAX_MENU_ITEMS][32];
     int cnt = 0;
@@ -430,6 +515,7 @@ bool ui_show_file_menu(const char* dir, char* out, int max_len) {
         struct dirent *e;
         while ((e = readdir(d)) && cnt < MAX_MENU_ITEMS) {
             if (e->d_name[0] == '.' && (e->d_name[1] == '\0' || (e->d_name[1] == '.' && e->d_name[2] == '\0'))) continue;
+            if (!has_suffix(e->d_name, suffix)) continue;
             strncpy(fnames[cnt], e->d_name, 31); fnames[cnt][31] = '\0';
             snprintf(items[cnt].label, 32, " %.28s ", e->d_name);
             cnt++; has = true;
@@ -438,12 +524,20 @@ bool ui_show_file_menu(const char* dir, char* out, int max_len) {
     }
     if (!cnt) { strcpy(items[0].label, " (empty) "); cnt = 1; }
     int h = cnt + 3; if (h > 20) h = 20;
-    int sel = run_menu(MENU_X, (LCD_HEIGHT - h*12)/2, MENU_W, h, " FILES ", items, cnt, 0);
+    int sel = run_menu(MENU_X, (LCD_HEIGHT - h*12)/2, MENU_W, h, title, items, cnt, 0);
     if (sel >= 0 && has && out) { strncpy(out, fnames[sel], max_len-1); out[max_len-1] = '\0'; return true; }
     return false;
 }
 
+bool ui_show_file_menu(const char* dir, char* out, int max_len) {
+    return ui_show_file_menu_matching(dir, NULL, " FILES ", out, max_len);
+}
+
 bool ui_show_save_prompt(char* out, int max_len) { return run_input_dialog(" SAVE AS ", out, max_len); }
+
+bool ui_show_save_prompt_with(const char* initial, char* out, int max_len) {
+    return ui_show_input_dialog_with(" SAVE AS ", initial, out, max_len, 0);
+}
 
 void ui_show_graph_menu() {
     MenuItem items[] = {{" Add Function "}, {" Clear All "}, {" Cancel "}};

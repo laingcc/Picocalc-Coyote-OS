@@ -1,6 +1,6 @@
 #include <string.h>
 
-#include "ai/http_parser.h"
+#include "net/http_parser.h"
 #include "test_util.h"
 
 typedef struct {

@@ -31,5 +31,7 @@ void chat_mode_handle_input(int c);
  * chat screen and returns once the menu is applied or cancelled; the caller
  * then redraws whichever mode is in front. */
 void chat_mode_show_connection_settings(void);
+/* Likewise for the Wi-Fi dialog (network name and password). */
+void chat_mode_show_wifi_settings(void);
 
 #endif

@@ -2,7 +2,7 @@
 #include <string.h>
 
 #include "ai/deepseek_provider.h"
-#include "ai/http_stream.h"
+#include "net/http_stream.h"
 #include "test_util.h"
 
 /*

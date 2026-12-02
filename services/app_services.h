@@ -7,11 +7,11 @@
 #include "ai/ai_config.h"
 #include "ai/cloud_provider.h"
 #include "ai/deepseek_provider.h"
-#include "ai/http_stream.h"
+#include "net/http_stream.h"
 #include "ai/ollama_provider.h"
 #include "ai/provider.h"
-#include "ai/wifi_manager.h"
-#include "ai/wifi_scan.h"
+#include "net/wifi_manager.h"
+#include "net/wifi_scan.h"
 
 /*
  * Firmware binding for the AI chat path.

@@ -6,17 +6,19 @@
 #include "keyboard_definition.h"
 #include "lcdspi.h"
 #include "tinyexpr/tinyexpr.h"
+#include "calc/calc_vars.h"
 #include "UI/ui.h"
 #include "pwm_sound/pwm_sound.h"
 #include "config.h"
-#include "text_mode.h"
+#include "editor/text_mode.h"
 #include "UI/chat_mode.h"
 #include "dirent.h"
-#include "ai/app_services.h"
+#include "services/app_services.h"
 #include "time/time_service.h"
 #include "storage/screenshot.h"
 #if COYOTE_HAS_BT
 #include "bt/bt_hid.h"
+#include "bt/bt_name.h"
 #endif
 
 #define COYOTE_DIR "/coyote"
@@ -58,6 +60,7 @@ void handle_keyboard() {
 #endif
     if (c == KEY_SCREENSHOT) { take_screenshot(); return; }
     if (c == KEY_HOME) { ui_show_mode_menu(); return; }
+    if (c == KEY_F10) { ui_show_global_menu(); return; }
     if (ui_get_current_mode() == MODE_TEXT) { text_mode_handle_input(c); return; }
     if (ui_get_current_mode() == MODE_CHAT) { chat_mode_handle_input(c); return; }
 
@@ -67,10 +70,9 @@ void handle_keyboard() {
     if (c >= KEY_F1 && c <= KEY_F4) { update_active_tab(c - KEY_F1); return; }
 
     switch (c) {
-        case KEY_F5: ui_show_menu(); break;
         case KEY_F6: if (idx == 3) ui_show_graph_menu(); break;
         case KEY_ENTER: {
-            double a = (idx == 3) ? 0 : te_interp(ctx->current_input, 0);
+            double a = (idx == 3) ? 0 : calc_eval(ctx->current_input);
             sound_play((idx == 3 || !isnan(a)) ? SND_BEEP : SND_ERROR);
             ui_add_to_history(idx, ctx->current_input, a);
             memset(ctx->current_input, 0, sizeof(ctx->current_input));
@@ -112,6 +114,9 @@ void coyote_main(void) {
     time_service_init(COYOTE_DIR);
     ui_set_idle_hook(services_poll);
     chat_mode_init();
+#if COYOTE_HAS_BT
+    bt_name_load(COYOTE_DIR);
+#endif
 
     while (1) {
         handle_keyboard();

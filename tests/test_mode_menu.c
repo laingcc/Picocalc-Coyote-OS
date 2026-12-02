@@ -4,14 +4,14 @@
 
 #include "UI/chat_mode.h"
 #include "UI/ui.h"
-#include "ai/app_services.h"
+#include "services/app_services.h"
 #include "ai/config_store.h"
 #include "keyboard_definition.h"
 #include "lcdspi.h"
 #include "platform/platform.h"
 #include "pwm_sound/pwm_sound.h"
 #include "test_util.h"
-#include "text_mode.h"
+#include "editor/text_mode.h"
 #include "time/time_service.h"
 
 /*
@@ -182,6 +182,7 @@ int time_service_label(int utc_offset_minutes, char *buffer, size_t capacity) {
 }
 
 void text_mode_redraw() { text_redraws++; }
+void script_mode_run_menu(void) {}
 void sound_play(sound_type_t snd) { (void)snd; }
 void sound_set_enabled(bool enabled) { (void)enabled; }
 bool sound_is_enabled() { return false; }
@@ -193,8 +194,8 @@ void plat_reboot_to_bootloader(void) {}
 /* ---- Tests --------------------------------------------------------------- */
 
 /* Rows of the Connection settings list, top to bottom. */
-enum { ROW_HOST = 2, ROW_PORT = 3, ROW_PASSWORD = 5, ROW_SYSTEM_PROMPT = 10, ROW_TEMPERATURE = 11,
-       ROW_UTC_OFFSET = 12, ROW_API_KEY = 13, ROW_APPLY = 14 };
+enum { ROW_HOST = 2, ROW_PORT = 3, ROW_SYSTEM_PROMPT = 8, ROW_TEMPERATURE = 9,
+       ROW_UTC_OFFSET = 10, ROW_API_KEY = 11, ROW_APPLY = 12 };
 
 /* HOME, then down to Connection settings.  The mode menu opens on the mode in
  * force, so the mode is set here rather than left to whatever the previous
@@ -224,8 +225,7 @@ static void check_apply_from_calculator(void) {
     open_settings_from(MODE_CALCULATOR);
     press(SNAP);
     press_times(KEY_DOWN, ROW_HOST); press(KEY_ENTER); type_line("10.0.0.5");
-    press_times(KEY_DOWN, ROW_PASSWORD - ROW_HOST); press(KEY_ENTER); type_line("hunter2");
-    press_times(KEY_DOWN, ROW_SYSTEM_PROMPT - ROW_PASSWORD); press(KEY_ENTER); type_line("Be brief.");
+    press_times(KEY_DOWN, ROW_SYSTEM_PROMPT - ROW_HOST); press(KEY_ENTER); type_line("Be brief.");
     press(KEY_DOWN); press(KEY_ENTER); type_line("1.5");
     press(KEY_DOWN); press(KEY_ENTER); type_line("-300");
     press(SNAP);
@@ -250,8 +250,8 @@ static void check_apply_from_calculator(void) {
     CHECK(shows(snapshots[1], " Model: (none) "));
     CHECK(shows(snapshots[1], " Host: (none) "));
     CHECK(shows(snapshots[1], " Port: 11434 "));
-    CHECK(shows(snapshots[1], " SSID: (none) "));
-    CHECK(shows(snapshots[1], " Password: (none) "));
+    CHECK(!shows(snapshots[1], " SSID: "));
+    CHECK(!shows(snapshots[1], " Password: "));
     CHECK(shows(snapshots[1], " Connect ms: 15000 "));
     CHECK(shows(snapshots[1], " Request ms: 120000 "));
     CHECK(shows(snapshots[1], " Idle ms: 15000 "));
@@ -264,8 +264,6 @@ static void check_apply_from_calculator(void) {
 
     /* Edits show in the list; the stored password does not. */
     CHECK(shows(snapshots[2], " Host: 10.0.0.5 "));
-    CHECK(shows(snapshots[2], " Password: ******** "));
-    CHECK(!shows(snapshots[2], "hunter2"));
     CHECK(shows(snapshots[2], " System prompt: Be brief. "));
     CHECK(shows(snapshots[2], " Temperature: 1.50 "));
     CHECK(shows(snapshots[2], " UTC offset min: -300 "));
@@ -274,17 +272,49 @@ static void check_apply_from_calculator(void) {
     CHECK(configure_calls == 1);
     CHECK(save_calls == 1);
     CHECK_STR_EQ(configured.host, "10.0.0.5");
-    CHECK_STR_EQ(configured.password, "hunter2");
     CHECK_STR_EQ(configured.system_prompt, "Be brief.");
     CHECK(configured.temperature == 150u);
     CHECK(configured.utc_offset_minutes == -300);
     CHECK(configured.port == 11434u);
     CHECK_STR_EQ(saved.host, "10.0.0.5");
-    CHECK_STR_EQ(saved.password, "hunter2");
     CHECK(saved.utc_offset_minutes == -300);
 
     check_calculator_is_in_front();
     CHECK(text_redraws == 0);
+}
+
+/* Wi-Fi has its own dialog, reached from the global menu (F10). */
+static void check_wifi_dialog(void) {
+    int before_configure = configure_calls, before_save = save_calls;
+
+    script_begin();
+    press(SNAP);                                  /* the global menu */
+    press(KEY_ENTER);                             /* Wi-Fi settings */
+    press(SNAP);
+    press(KEY_DOWN); press(KEY_ENTER); type_line("hunter2");
+    press(SNAP);
+    press_times(KEY_DOWN, 1); press(KEY_ENTER);   /* Apply & connect */
+    press(KEY_ESC);
+    ui_show_global_menu();
+
+    CHECK(script_consumed());
+    CHECK(snapshot_count == 3);
+    CHECK(shows(snapshots[0], " SETTINGS "));
+    CHECK(shows(snapshots[0], " Wi-Fi settings "));
+    CHECK(shows(snapshots[0], " beeps "));
+    CHECK(shows(snapshots[0], " Reboot to bootloader "));
+    CHECK(!shows(snapshots[0], " Model"));
+    CHECK(!shows(snapshots[0], " Host: "));
+    CHECK(shows(snapshots[1], " WI-FI SETTINGS "));
+    CHECK(shows(snapshots[1], " SSID: "));
+    CHECK(shows(snapshots[1], " Password: "));
+    CHECK(!shows(snapshots[1], " Host: "));
+    CHECK(shows(snapshots[2], " Password: ******** "));
+    CHECK(!shows(snapshots[2], "hunter2"));
+    CHECK(configure_calls == before_configure + 1);
+    CHECK(save_calls == before_save + 1);
+    CHECK_STR_EQ(configured.password, "hunter2");
+    CHECK_STR_EQ(saved.password, "hunter2");
 }
 
 static void check_cancel_discards_the_draft(void) {
@@ -613,4 +643,5 @@ void test_mode_menu(void) {
     check_deepseek_setup();
     check_usb_disk_row();
     check_muse_provider_setup();
+    check_wifi_dialog();
 }
