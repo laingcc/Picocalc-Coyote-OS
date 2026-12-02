@@ -8,6 +8,8 @@
 
 #define LCD_WIDTH 320
 #define LCD_HEIGHT 320
+#define GFX_MAX_WIDTH 320
+#define GFX_MAX_HEIGHT 320
 
 #define WHITE   0xFFFFFF
 #define BLACK   0x000000

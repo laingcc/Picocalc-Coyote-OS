@@ -1,5 +1,7 @@
 
 #include "pwm_sound.h"
+#include "pico/stdlib.h"
+#include "hardware/pwm.h"
 
 static volatile int sound_counter = 0;
 static volatile int sound_frequency = 0;

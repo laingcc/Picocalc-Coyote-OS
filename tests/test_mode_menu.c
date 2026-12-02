@@ -8,7 +8,7 @@
 #include "ai/config_store.h"
 #include "keyboard_definition.h"
 #include "lcdspi.h"
-#include "pico/bootrom.h"
+#include "platform/platform.h"
 #include "pwm_sound/pwm_sound.h"
 #include "test_util.h"
 #include "text_mode.h"
@@ -185,9 +185,10 @@ void text_mode_redraw() { text_redraws++; }
 void sound_play(sound_type_t snd) { (void)snd; }
 void sound_set_enabled(bool enabled) { (void)enabled; }
 bool sound_is_enabled() { return false; }
-void reset_usb_boot(uint32_t gpio_activity_pin_mask, uint32_t disable_interface_mask) {
-    (void)gpio_activity_pin_mask; (void)disable_interface_mask;
-}
+/* platform/platform.h: time stands still and sleeping returns at once. */
+uint32_t plat_millis(void) { return 0u; }
+void plat_sleep_ms(uint32_t ms) { (void)ms; }
+void plat_reboot_to_bootloader(void) {}
 
 /* ---- Tests --------------------------------------------------------------- */
 

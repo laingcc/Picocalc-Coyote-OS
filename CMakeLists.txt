@@ -25,6 +25,9 @@ option(COYOTE_NO_AI "Build without the AI stack: calculator, editor and USB disk
 
 set(COYOTE_SOURCES
 	main.c
+        # The PicoCalc's half of platform/platform.h.
+        platform/pico/pico_platform.c
+        platform/pico/pico_storage.c
         UI/ui.c
         UI/chat_mode.c
         text_mode.c

@@ -1,7 +1,6 @@
 #include "ui.h"
 #include "lcdspi.h"
-#include "pico/stdlib.h"
-#include "pico/bootrom.h"
+#include "platform/platform.h"
 #include <string.h>
 #include <stdio.h>
 #include <math.h>
@@ -123,7 +122,7 @@ bool ui_show_input_dialog(const char* title, char* out, int max_len, unsigned fl
                 draw_input_field(x, y, MENU_W, 2, input, maxd, masked);
             }
         }
-        if (!done) sleep_ms(20);
+        if (!done) plat_sleep_ms(20);
     }
     /* Wiped whether or not it was masked: it may have been a password. */
     memset(input, 0, sizeof(input));
@@ -144,9 +143,9 @@ static int run_menu(int x, int y, int w, int h, const char* title, MenuItem* ite
         else if (c == KEY_DOWN && sel < cnt-1) sel++;
         else if (c == KEY_ENTER) return sel;
         else if (c == KEY_ESC || c == KEY_BACKSPACE) return -1;
-        else { sleep_ms(20); continue; }
+        else { plat_sleep_ms(20); continue; }
         for (int i = 0; i < cnt; i++) draw_menu_opt(x, y, w, 2+i, items[i].label, i == sel);
-        sleep_ms(20);
+        plat_sleep_ms(20);
     }
 }
 
@@ -404,7 +403,7 @@ void ui_usb_disk_done() {
 void ui_show_notice(const char* text) {
     draw_menu_frame(MENU_X, MENU_Y, MENU_W, 3, "");
     draw_menu_opt(MENU_X, MENU_Y, MENU_W, 1, text, false);
-    for (int i = 0; i < 40; i++) { ui_idle(); sleep_ms(20); }
+    for (int i = 0; i < 40; i++) { ui_idle(); plat_sleep_ms(20); }
     redraw_current_mode();
 }
 
@@ -415,7 +414,7 @@ void ui_show_menu() {
         strcpy(items[1].label, " Reboot ");
         int sel = run_menu(MENU_X, MENU_Y, MENU_W, MENU_H, " SETTINGS ", items, 2, 0);
         if (sel == 0) sound_set_enabled(!sound_is_enabled());
-        else if (sel == 1) { lcd_clear(); lcd_print_string("Rebooting...\n"); sleep_ms(500); reset_usb_boot(1,0); }
+        else if (sel == 1) { lcd_clear(); lcd_print_string("Rebooting...\n"); plat_sleep_ms(500); plat_reboot_to_bootloader(); }
         else break;
     }
     ui_redraw_tab_content();

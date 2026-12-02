@@ -1,9 +1,8 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
-#include "pico/stdlib.h"
-#include "hardware/clocks.h"
-#include "i2ckbd.h"
+#include <sys/stat.h>
+#include "platform/platform.h"
 #include "keyboard_definition.h"
 #include "lcdspi.h"
 #include "tinyexpr/tinyexpr.h"
@@ -12,15 +11,10 @@
 #include "config.h"
 #include "text_mode.h"
 #include "UI/chat_mode.h"
-#include "blockdevice/sd.h"
-#include "filesystem/fat.h"
-#include "filesystem/vfs.h"
 #include "dirent.h"
 #include "ai/app_services.h"
 #include "time/time_service.h"
 #include "storage/screenshot.h"
-#include "storage/usb_disk.h"
-#include "usb/usb_msc.h"
 #if COYOTE_HAS_BT
 #include "bt/bt_hid.h"
 #endif
@@ -57,7 +51,7 @@ void handle_keyboard() {
             bt_mode_active = false;
             ui_bt_keyboard_done();
         } else if (c != KEY_NONE && c != -1) {
-            bt_hid_key(c, i2ckbd_raw_key());
+            bt_hid_key(c, plat_keyboard_raw_key());
         }
         return;
     }
@@ -99,89 +93,16 @@ void handle_keyboard() {
     }
 }
 
-/* The card, kept so the USB disk mode can hand it over. */
-static blockdevice_t *sd_card;
-
-bool fs_init(void) {
-    sd_card = blockdevice_sd_create(spi0, SD_MOSI_PIN, SD_MISO_PIN, SD_SCLK_PIN, SD_CS_PIN, 125000000/8, true);
-    if (sd_card == NULL) return false;
-    filesystem_t *fat = filesystem_fat_create();
-    /* A card that does not mount is left alone: never format it. */
-    return fs_mount("/", fat, sd_card) == 0;
-}
-
-/*
- * Hand the card to a computer over USB.
- *
- * The firmware's filesystem is unmounted for the duration: the host owns the
- * card's sectors while this runs, and a FAT reader on this side would corrupt
- * them.  Nothing else touches the card either - the main loop runs this mode
- * rather than the usual keyboard and services - and when it is over the card
- * is brought up again from scratch, since the host may have swapped it.
- */
-static void usb_disk_mode(void) {
-    uint32_t next_check;
-    bool written;
-
-    if (sd_card == NULL) { ui_show_notice("No SD card"); return; }
-    if (app_services_chat_active()) { ui_show_notice("Reply in progress"); return; }
-
-    fs_unmount("/");
-    usb_disk_begin(sd_card);
-    usb_msc_begin();
-    if (!usb_msc_started()) {
-        usb_disk_end();
-        fs_mount("/", filesystem_fat_create(), sd_card);
-        ui_show_notice("USB unavailable");
-        return;
-    }
-    sound_play(SND_BEEP);
-    ui_usb_disk_show(usb_disk_host_attached(), usb_disk_block_count());
-
-    next_check = to_ms_since_boot(get_absolute_time());
-    for (;;) {
-        /* The transfers are serviced here, so the loop stays tight; the screen
-         * and the keyboard are seen to far less often. */
-        uint32_t now = to_ms_since_boot(get_absolute_time());
-        usb_msc_poll();
-        if (now < next_check) { tight_loop_contents(); continue; }
-        next_check = now + 100u;
-        ui_usb_disk_show(usb_disk_host_attached(), usb_disk_block_count());
-        int key = lcd_getc(0);
-        if (key == KEY_ESC || key == KEY_HOME) break;
-    }
-
-    usb_msc_end();
-    usb_disk_end();
-    written = usb_disk_take_written();
-
-    if (sd_card->deinit != NULL) sd_card->deinit(sd_card);
-    if (fs_mount("/", filesystem_fat_create(), sd_card) != 0) {
-        ui_show_notice("SD card not mounted");
-        return;
-    }
-    ui_usb_disk_done();
-    if (written) {
-        /* The settings file may have been edited while the host had it. */
-        chat_mode_reload_settings();
-        ui_show_notice("Settings reloaded");
-    }
-}
-
 /* Background work: runs on every main loop iteration and while a menu waits. */
 static void services_poll(void) { app_services_poll(); time_service_poll(); }
 
-int main() {
-    set_sys_clock_khz(133000, true);
-    stdio_init_all();
-    uart_init(uart0, 115200);
-    uart_set_format(uart0, 8, 1, UART_PARITY_NONE);
-    uart_set_fifo_enabled(uart0, false);
-    init_i2c_kbd();
+void coyote_main(void) {
+    plat_init();
+    plat_keyboard_init();
     sound_init();
     ui_init();
 
-    if (fs_init()) {
+    if (plat_fs_init()) {
         DIR *dir = opendir(COYOTE_DIR);
         if (!dir) mkdir(COYOTE_DIR, 0755);
         else closedir(dir);
@@ -196,8 +117,8 @@ int main() {
         handle_keyboard();
         /* The mode menu asks for the card; it is handed over here, where the
          * filesystem and the main loop are. */
-        if (ui_take_usb_disk_request()) usb_disk_mode();
+        if (ui_take_usb_disk_request()) plat_usb_disk_mode();
         services_poll();
-        sleep_ms(20);
+        plat_sleep_ms(20);
     }
 }
