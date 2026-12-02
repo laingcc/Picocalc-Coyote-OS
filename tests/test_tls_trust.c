@@ -2,7 +2,7 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "tls/tls_trust.h"
+#include "net/tls/tls_trust.h"
 #include "test_util.h"
 
 /*

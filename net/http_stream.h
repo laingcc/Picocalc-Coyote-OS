@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "ai/http_parser.h"
+#include "net/http_parser.h"
 #include "ai/provider.h"
 
 /*

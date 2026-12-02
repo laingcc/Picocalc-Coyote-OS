@@ -1,7 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "ai/wifi_scan.h"
+#include "net/wifi_scan.h"
 #include "test_util.h"
 
 /* Fake scan adapter: a settable clock and a radio that can refuse to scan. */

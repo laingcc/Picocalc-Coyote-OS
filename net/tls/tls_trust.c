@@ -1,4 +1,4 @@
-#include "tls/tls_trust.h"
+#include "net/tls/tls_trust.h"
 
 /*
  * Trust anchors for the cloud providers' fixed hosts, copied byte for byte
@@ -30,7 +30,7 @@
  *
  * The list is one set for every connection: a certificate for any of these
  * hosts must chain to one of these roots, and it must also name the host the
- * request is for, which is set per connection (ai/app_services.c).  Nothing
+ * request is for, which is set per connection (services/app_services.c).  Nothing
  * else is trusted, so a certificate from any other authority fails the
  * handshake.
  *

@@ -5,7 +5,7 @@
 
 #include "pico/time.h"
 
-#include "ai/app_services.h"
+#include "services/app_services.h"
 
 #ifndef COYOTE_HAS_WIFI
 #define COYOTE_HAS_WIFI 0

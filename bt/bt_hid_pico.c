@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "bt/bt_hid_keycode.h"
+#include "bt/bt_name.h"
 #include "bt_hid_keyboard.h"
 #include "btstack.h"
 #include "btstack_tlv_flash_bank.h"
@@ -26,15 +27,31 @@ static const uint8_t hid_descriptor[] = {
     0xc0
 };
 
-static const uint8_t advertising_data[] = {
-    0x02, BLUETOOTH_DATA_TYPE_FLAGS, 0x06,
-    0x12, BLUETOOTH_DATA_TYPE_COMPLETE_LOCAL_NAME,
-    'P', 'i', 'c', 'o', 'C', 'a', 'l', 'c', ' ', 'K', 'e', 'y', 'b', 'o', 'a', 'r', 'd',
-    0x03, BLUETOOTH_DATA_TYPE_COMPLETE_LIST_OF_16_BIT_SERVICE_CLASS_UUIDS,
-    ORG_BLUETOOTH_SERVICE_HUMAN_INTERFACE_DEVICE & 0xff,
-    ORG_BLUETOOTH_SERVICE_HUMAN_INTERFACE_DEVICE >> 8,
-    0x03, BLUETOOTH_DATA_TYPE_APPEARANCE, 0xc1, 0x03
-};
+/* Flags, the name, the HID service and the appearance: 31 bytes at most, which
+ * is what BT_NAME_MAX is sized for. */
+static uint8_t advertising_data[31];
+static uint8_t advertising_length;
+
+static void build_advertising_data(void) {
+    static const uint8_t tail[] = {
+        0x03, BLUETOOTH_DATA_TYPE_COMPLETE_LIST_OF_16_BIT_SERVICE_CLASS_UUIDS,
+        ORG_BLUETOOTH_SERVICE_HUMAN_INTERFACE_DEVICE & 0xff,
+        ORG_BLUETOOTH_SERVICE_HUMAN_INTERFACE_DEVICE >> 8,
+        0x03, BLUETOOTH_DATA_TYPE_APPEARANCE, 0xc1, 0x03
+    };
+    const char *name = bt_name_get();
+    uint8_t length = (uint8_t)strlen(name), at = 0;
+
+    advertising_data[at++] = 0x02;
+    advertising_data[at++] = BLUETOOTH_DATA_TYPE_FLAGS;
+    advertising_data[at++] = 0x06;
+    advertising_data[at++] = (uint8_t)(length + 1u);
+    advertising_data[at++] = BLUETOOTH_DATA_TYPE_COMPLETE_LOCAL_NAME;
+    memcpy(&advertising_data[at], name, length);
+    at = (uint8_t)(at + length);
+    memcpy(&advertising_data[at], tail, sizeof(tail));
+    advertising_length = (uint8_t)(at + sizeof(tail));
+}
 
 static btstack_packet_callback_registration_t hci_registration;
 static btstack_packet_callback_registration_t sm_registration;
@@ -172,7 +189,8 @@ int bt_hid_pico_init(void) {
     hids_device_init(0, hid_descriptor, sizeof(hid_descriptor));
     hids_device_register_packet_handler(packet_handler);
     gap_advertisements_set_params(interval, interval, 0, 0, null_address, 0x07, 0x00);
-    gap_advertisements_set_data(sizeof(advertising_data), (uint8_t *)advertising_data);
+    build_advertising_data();
+    gap_advertisements_set_data(advertising_length, advertising_data);
     hci_registration.callback = packet_handler;
     hci_add_event_handler(&hci_registration);
     sm_registration.callback = packet_handler;

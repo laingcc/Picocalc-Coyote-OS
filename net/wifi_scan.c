@@ -1,4 +1,4 @@
-#include "ai/wifi_scan.h"
+#include "net/wifi_scan.h"
 
 #include <string.h>
 

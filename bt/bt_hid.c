@@ -3,7 +3,7 @@
 #include <string.h>
 
 #include "UI/ui.h"
-#include "ai/app_services.h"
+#include "services/app_services.h"
 #include "bt/bt_hid_keycode.h"
 
 int bt_hid_pico_init(void);

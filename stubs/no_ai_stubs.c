@@ -10,7 +10,7 @@
 
 #include "UI/chat_mode.h"
 #include "UI/ui.h"
-#include "ai/app_services.h"
+#include "services/app_services.h"
 #include "time/time_service.h"
 
 void chat_mode_init(void) {}

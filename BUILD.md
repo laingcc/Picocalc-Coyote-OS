@@ -21,7 +21,6 @@ built with `COYOTE_NO_AI=1`, the same option as the PicoCalc's no-AI build. File
 FAT partition in the module's flash, mounted at `/coyote` (the PicoCalc keeps them on the SD card).
 
 Not yet ported: Wi-Fi and the AI chat, the network clock, USB disk mode, sound and the ST7789 LCD.
-See [docs/plans/2026-11-30-esp32-port.md](docs/plans/2026-11-30-esp32-port.md) for the plan.
 
 ### 1. Install ESP-IDF
 

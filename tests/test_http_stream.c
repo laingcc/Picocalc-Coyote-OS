@@ -1,10 +1,10 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "ai/http_stream.h"
+#include "net/http_stream.h"
 #include "ai/json_stream.h"
 #include "ai/ollama_provider.h"
-#include "ai/wifi_manager.h"
+#include "net/wifi_manager.h"
 #include "test_util.h"
 
 /* ------------------------------------------------------------------------ */

@@ -32,7 +32,7 @@
  * so mbedTLS must be given a real wall clock.  The C library's time() is not
  * one here: nothing sets the SDK's always-on timer, so it would report a date
  * in 1970 or whatever it was last left at.  Instead every clock mbedTLS uses
- * is supplied by tls/tls_clock.c:
+ * is supplied by net/tls/tls_clock.c:
  *
  *   mbedtls_time              -> coyote_tls_time, the SNTP-set time from
  *                                time_service, or 0 until SNTP has answered

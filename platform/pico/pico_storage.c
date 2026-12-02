@@ -12,7 +12,7 @@
 #include "UI/ui.h"
 #include "UI/chat_mode.h"
 #include "pwm_sound/pwm_sound.h"
-#include "ai/app_services.h"
+#include "services/app_services.h"
 #include "storage/usb_disk.h"
 #include "usb/usb_msc.h"
 

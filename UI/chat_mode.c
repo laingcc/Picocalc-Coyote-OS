@@ -5,7 +5,7 @@
 #include "platform/platform.h"
 #include <stdio.h>
 #include <string.h>
-#include "ai/app_services.h"
+#include "services/app_services.h"
 #include "ai/chat_layout.h"
 #include "ai/chat_model.h"
 #include "ai/chat_request.h"
@@ -449,24 +449,53 @@ static bool pick_cloud_model(ai_config_t *target) {
     return chat_settings_set(target, CHAT_SETTING_MODEL, cloud->models[sel]) == AI_CONFIG_OK;
 }
 
-static void settings_menu(void) {
-    const char *labels[CHAT_SETTING_COUNT + 1];
+static bool is_wifi_setting(int field) {
+    return field == CHAT_SETTING_SSID || field == CHAT_SETTING_PASSWORD;
+}
+
+/* Wi-Fi has its own dialog: the network is not part of the AI provider. */
+static void wifi_menu(void) {
+    const char *labels[3];
     int sel = 0;
 
     draft = config;
     while (1) {
-        for (int i = 0; i < CHAT_SETTING_COUNT; i++) {
-            setting_label(&draft, (chat_setting_t)i, setting_labels[i], sizeof(setting_labels[i]));
-            labels[i] = setting_labels[i];
-        }
-        labels[CHAT_SETTING_COUNT] = " Apply & connect ";
-        sel = menu(" CHAT SETTINGS ", labels, CHAT_SETTING_COUNT + 1, sel);
+        setting_label(&draft, CHAT_SETTING_SSID, setting_labels[0], sizeof(setting_labels[0]));
+        setting_label(&draft, CHAT_SETTING_PASSWORD, setting_labels[1], sizeof(setting_labels[1]));
+        labels[0] = setting_labels[0];
+        labels[1] = setting_labels[1];
+        labels[2] = " Apply & connect ";
+        sel = menu(" WI-FI SETTINGS ", labels, 3, sel);
         if (sel < 0) break;
-        if (sel == CHAT_SETTING_COUNT) { config = draft; apply_config(); break; }
-        if (sel == CHAT_SETTING_PROVIDER) pick_provider(&draft);
-        else if (sel == CHAT_SETTING_MODEL && ai_config_cloud(&draft) != NULL) pick_cloud_model(&draft);
-        else if (sel == CHAT_SETTING_SSID) ssid_menu(&draft);
-        else edit_setting(&draft, (chat_setting_t)sel);
+        if (sel == 2) { config = draft; apply_config(); break; }
+        if (sel == 0) ssid_menu(&draft);
+        else edit_setting(&draft, CHAT_SETTING_PASSWORD);
+    }
+    memset(&draft, 0, sizeof(draft));
+}
+
+static void settings_menu(void) {
+    const char *labels[CHAT_SETTING_COUNT];
+    chat_setting_t fields[CHAT_SETTING_COUNT];
+    int count = 0, sel = 0;
+
+    draft = config;
+    while (1) {
+        count = 0;
+        for (int i = 0; i < CHAT_SETTING_COUNT; i++) {
+            if (is_wifi_setting(i)) continue;
+            fields[count] = (chat_setting_t)i;
+            setting_label(&draft, fields[count], setting_labels[count], sizeof(setting_labels[count]));
+            labels[count] = setting_labels[count];
+            count++;
+        }
+        labels[count] = " Apply & connect ";
+        sel = menu(" CHAT SETTINGS ", labels, count + 1, sel);
+        if (sel < 0) break;
+        if (sel == count) { config = draft; apply_config(); break; }
+        if (fields[sel] == CHAT_SETTING_PROVIDER) pick_provider(&draft);
+        else if (fields[sel] == CHAT_SETTING_MODEL && ai_config_cloud(&draft) != NULL) pick_cloud_model(&draft);
+        else edit_setting(&draft, fields[sel]);
     }
     memset(&draft, 0, sizeof(draft));
 }
@@ -679,6 +708,7 @@ void chat_mode_init(void) {
 }
 
 void chat_mode_show_connection_settings(void) { settings_menu(); }
+void chat_mode_show_wifi_settings(void) { wifi_menu(); }
 
 void chat_mode_handle_input(int c) {
     sync_with_transport();

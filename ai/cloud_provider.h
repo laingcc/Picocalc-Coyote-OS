@@ -5,7 +5,7 @@
 #include <stddef.h>
 
 #include "ai/ai_config.h"
-#include "ai/http_stream.h"
+#include "net/http_stream.h"
 #include "ai/sse_provider.h"
 
 /*
