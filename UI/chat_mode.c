@@ -2,7 +2,7 @@
 #include "ui.h"
 #include "lcdspi.h"
 #include "keyboard_definition.h"
-#include "pico/stdlib.h"
+#include "platform/platform.h"
 #include <stdio.h>
 #include <string.h>
 #include "ai/app_services.h"
@@ -15,6 +15,8 @@
 #include "time/time_service.h"
 
 #define COLS (LCD_WIDTH / 8)
+/* The widest screen's columns: what buffers are sized for. */
+#define MAX_COLS (GFX_MAX_WIDTH / 8)
 #define ROW_H 12
 #define STATUS_ROW 0
 #define TRANSCRIPT_ROW 1
@@ -34,7 +36,7 @@ static chat_request_measure_t measure;
 static ai_config_t config;  /* the applied settings */
 static ai_config_t draft;   /* settings being edited; wiped when the menu closes */
 static char note[NOTE_MAX + 1];
-static char status_drawn[COLS + 1];
+static char status_drawn[MAX_COLS + 1];
 static char setting_labels[CHAT_SETTING_COUNT + 1][32];
 static char scan_labels[WIFI_SCAN_MAX_NETWORKS][32];
 static char choice_labels[1 + AI_CONFIG_CLOUD_MAX][32]; /* provider or model choices */
@@ -91,7 +93,7 @@ static void place_status_clock(char *line) {
 }
 
 static void draw_status(bool force) {
-    char line[COLS + 1];
+    char line[MAX_COLS + 1];
 
     format_status_text(line, sizeof(line));
     place_status_clock(line);
@@ -154,14 +156,14 @@ static void draw_transcript(void) {
     }
     for (; drawn < TRANSCRIPT_ROWS; drawn++) draw_cells(TRANSCRIPT_ROW + drawn, 0, "", 0, COLS, WHITE, BLACK);
     transcript_dirty = false;
-    transcript_drawn_ms = to_ms_since_boot(get_absolute_time());
+    transcript_drawn_ms = plat_millis();
 }
 
 /* The composer shows "> ", the tail of the text that fits, and a cursor. */
 static void draw_composer(void) {
     const char *text = chat_model_composer_text(&chat);
     size_t len = chat_model_composer_length(&chat), room = COLS * COMPOSER_ROWS - 3;
-    char cells[COLS * COMPOSER_ROWS];
+    char cells[MAX_COLS * COMPOSER_ROWS];
     size_t shown = len > room ? room : len;
 
     memset(cells, ' ', sizeof(cells));
@@ -185,7 +187,7 @@ void chat_mode_redraw(void) {
  * at most every STREAM_REDRAW_MS so drawing never starves the network. */
 static void refresh(void) {
     if (transcript_dirty && (!chat_model_is_streaming(&chat) ||
-            to_ms_since_boot(get_absolute_time()) - transcript_drawn_ms >= STREAM_REDRAW_MS))
+            plat_millis() - transcript_drawn_ms >= STREAM_REDRAW_MS))
         draw_transcript();
     if (composer_dirty) draw_composer();
     draw_status(false);
@@ -371,7 +373,7 @@ static bool scan_networks(void) {
     while (app_services_wifi_scan_state() == WIFI_SCAN_SCANNING) {
         app_services_poll();
         lcd_getc(0);
-        sleep_ms(20);
+        plat_sleep_ms(20);
     }
     note[0] = '\0';
     return app_services_wifi_scan_state() == WIFI_SCAN_DONE;

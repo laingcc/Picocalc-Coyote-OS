@@ -2,9 +2,7 @@
 #ifndef PWM_SOUND_H
 #define PWM_SOUND_H
 
-#include "pico/stdlib.h"
-#include "hardware/pwm.h"
-#include <stdio.h>
+#include <stdbool.h>
 
 #define PWM_CLOCK_KHZ 133000
 #define AUDIO_PIN_L 26

@@ -41,7 +41,7 @@ static int next_free_path(const char *dir, char *name) {
     for (; next < SCREENSHOT_MAX_FILES; next++) {
         FILE *taken;
 
-        snprintf(name, SCREENSHOT_NAME_CAPACITY, "scr_%03d.bmp", next);
+        snprintf(name, SCREENSHOT_NAME_CAPACITY, "scr_%03u.bmp", (unsigned) next % 1000u);  /* next < 1000: % shows the compiler */
         if (file_store_path(shot_path, dir, name) != 0) {
             return -1;
         }
