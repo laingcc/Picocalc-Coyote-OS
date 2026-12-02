@@ -7,10 +7,7 @@
  * ones those hosts chain to:
  *
  *   api.deepseek.com                    leaf <- Amazon RSA 2048 S24 <- Amazon Root CA 1
- *   api.openai.com                      leaf <- GTS WE1 <- GTS Root R4
  *   api.mistral.ai                      leaf <- GTS WE1 <- GTS Root R4
- *   api.anthropic.com                   leaf <- GTS WE1 <- GTS Root R4
- *   generativelanguage.googleapis.com   leaf <- GTS WE2 <- GTS Root R4
  *
  * (chains as served on 2026-11-16, re-checked against the live hosts; the
  * two Google Trust Services roots were also compared, by SHA-256, with the

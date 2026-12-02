@@ -1,4 +1,5 @@
 #include "ai/chat_request.h"
+#include "agent/agent_tools.h"
 
 const char *chat_request_role_name(chat_role_t role) {
     return role == CHAT_ROLE_ASSISTANT ? "assistant" : "user";
@@ -37,12 +38,13 @@ size_t chat_request_convert(const chat_message_t *messages,
     return count;
 }
 
-void chat_request_measure_init(chat_request_measure_t *measure, const ai_config_t *config) {
+void chat_request_measure_init(chat_request_measure_t *measure, const ai_config_t *config,
+                               ollama_provider_t *scratch) {
     if (measure == NULL) {
         return;
     }
     measure->config = config;
-    ollama_provider_init(&measure->scratch, NULL, NULL);
+    measure->scratch = scratch;
 }
 
 size_t chat_request_measure(void *context,
@@ -51,10 +53,12 @@ size_t chat_request_measure(void *context,
                             const char *pending_user,
                             size_t pending_user_length) {
     chat_request_measure_t *measure = (chat_request_measure_t *)context;
-    ollama_message_t converted[OLLAMA_MAX_MESSAGES];
+    /* Static: a stack array this size is too much for the small stack.  The
+     * size check runs one at a time. */
+    static ollama_message_t converted[OLLAMA_MAX_MESSAGES];
     size_t count;
 
-    if (measure == NULL || measure->config == NULL) {
+    if (measure == NULL || measure->config == NULL || measure->scratch == NULL) {
         return CHAT_REQUEST_UNMEASURABLE;
     }
     if (pending_user != NULL && pending_user[pending_user_length] != '\0') {
@@ -64,11 +68,13 @@ size_t chat_request_measure(void *context,
     if (count == CHAT_REQUEST_UNMEASURABLE) {
         return CHAT_REQUEST_UNMEASURABLE;
     }
-    if (ollama_provider_build_request(&measure->scratch, measure->config->model, converted, count,
+    /* A fresh provider each time: the scratch is shared and may hold anything. */
+    ollama_provider_init(measure->scratch, NULL, NULL);
+    if (ollama_provider_build_request(measure->scratch, measure->config->model, converted, count,
                                       (int)measure->config->max_predict,
-                                      measure->config->system_prompt,
+                                      agent_system_prompt(measure->config->system_prompt),
                                       (int)measure->config->temperature) != 0) {
         return CHAT_REQUEST_UNMEASURABLE;
     }
-    return ollama_provider_request_length(&measure->scratch);
+    return ollama_provider_request_length(measure->scratch);
 }

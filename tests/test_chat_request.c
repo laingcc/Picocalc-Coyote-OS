@@ -6,13 +6,14 @@
 /* Both are far too large for the stack. */
 static chat_model_t model;
 static chat_request_measure_t measure;
+static ollama_provider_t scratch_provider;
 static ollama_provider_t reference;
 
 static void set_message(chat_message_t *message, chat_role_t role, const char *text) {
     memset(message, 0, sizeof(*message));
     message->role = role;
     message->length = strlen(text);
-    memcpy(message->text, text, message->length + 1u);
+    message->text = (char *)text;   /* only ever read */
 }
 
 static void check_roles(void) {
@@ -84,7 +85,7 @@ static void check_measure_matches_real_request(void) {
     ai_config_init(&config);
     memcpy(config.model, "llama3.2", sizeof("llama3.2"));
     config.max_predict = 64u;
-    chat_request_measure_init(&measure, &config);
+    chat_request_measure_init(&measure, &config, &scratch_provider);
 
     const char *expected =
         "{\"model\":\"llama3.2\",\"messages\":[{\"role\":\"system\",\"content\":\"" AI_CONFIG_DEFAULT_SYSTEM_PROMPT "\"},"
@@ -114,7 +115,7 @@ static void check_measure_unmeasurable(void) {
     static char big[OLLAMA_REQUEST_MAX + 1u];
     ai_config_t config;
     ai_config_init(&config);
-    chat_request_measure_init(&measure, &config);
+    chat_request_measure_init(&measure, &config, &scratch_provider);
 
     /* No model configured. */
     CHECK(chat_request_measure(&measure, NULL, 0u, "hi", 2u) == CHAT_REQUEST_UNMEASURABLE);
@@ -137,7 +138,7 @@ static void check_measure_unmeasurable(void) {
     CHECK(chat_request_measure(&measure, messages, OLLAMA_MAX_MESSAGES, "y", 1u) == CHAT_REQUEST_UNMEASURABLE);
 
     CHECK(chat_request_measure(NULL, NULL, 0u, "hi", 2u) == CHAT_REQUEST_UNMEASURABLE);
-    chat_request_measure_init(&measure, NULL);
+    chat_request_measure_init(&measure, NULL, &scratch_provider);
     CHECK(chat_request_measure(&measure, NULL, 0u, "hi", 2u) == CHAT_REQUEST_UNMEASURABLE);
 }
 
@@ -149,14 +150,14 @@ static void check_model_evicts_until_request_fits(void) {
     ai_config_t config;
     ai_config_init(&config);
     memcpy(config.model, "llama3.2", sizeof("llama3.2"));
-    chat_request_measure_init(&measure, &config);
+    chat_request_measure_init(&measure, &config, &scratch_provider);
     chat_model_init(&model, chat_request_measure, &measure, OLLAMA_REQUEST_MAX);
 
     memset(text, 'q', sizeof(text) - 1u);
     text[sizeof(text) - 1u] = '\0';
 
     int evicted = 0;
-    for (int turn = 0; turn < 8; turn++) {
+    for (int turn = 0; turn < 40; turn++) {
         size_t before = chat_model_message_count(&model);
         CHECK(chat_model_composer_append(&model, text, strlen(text)) == 0);
         CHECK(chat_model_submit(&model) == 0);
@@ -185,6 +186,7 @@ static void check_model_evicts_until_request_fits(void) {
     static char control[CHAT_COMPOSER_MAX + 1u];
     memset(control, 0x01, CHAT_COMPOSER_MAX);
     chat_model_reset(&model);
+    model.max_request_bytes = 2048u;   /* the bound the composer could still exceed when escaped */
     CHECK(chat_model_composer_append(&model, control, CHAT_COMPOSER_MAX) == 0);
     size_t held = chat_model_composer_length(&model);
     CHECK(held == CHAT_COMPOSER_MAX);

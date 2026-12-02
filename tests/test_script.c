@@ -35,6 +35,88 @@ static void write_file(const char *dir, const char *name, const char *text) {
     if (f) { fputs(text, f); fclose(f); }
 }
 
+#define EVAL(text) script_session_eval(s, (text), strlen(text), message, sizeof(message), &incomplete)
+
+/* A session keeps its state between lines, like a REPL. */
+static void check_session(const char *dir) {
+    script_host_t host = {NULL, dir, host_print, host_aborted, host_sleep, host_millis, host_sound, host_ask};
+    char message[200];
+    bool incomplete;
+    script_session_t *s = script_session_open(&host, message, sizeof(message));
+
+    CHECK(s != NULL);
+    if (s == NULL) return;
+    /* A second session cannot be opened beside the first. */
+    CHECK(script_session_open(&host, message, sizeof(message)) == NULL);
+
+    out[0] = '\0';
+    CHECK(EVAL("x = 21") == SCRIPT_OK);
+    CHECK_STR_EQ(out, "");                                  /* a statement prints nothing */
+    CHECK(EVAL("x * 2") == SCRIPT_OK);
+    CHECK_STR_EQ(out, "42\n");                              /* an expression shows its value */
+    out[0] = '\0';
+    CHECK(EVAL("1, 'two', nil") == SCRIPT_OK);
+    CHECK_STR_EQ(out, "1\ttwo\tnil\n");
+    out[0] = '\0';
+    CHECK(EVAL("function sq(n) return n * n end") == SCRIPT_OK);
+    CHECK(EVAL("sq(x)") == SCRIPT_OK);
+    CHECK_STR_EQ(out, "441\n");
+    out[0] = '\0';
+    CHECK(EVAL("print('hi')") == SCRIPT_OK);
+    CHECK_STR_EQ(out, "hi\n");                              /* print once, not also as a value */
+
+    /* A line that is not yet a whole statement asks for more. */
+    CHECK(EVAL("for i = 1, 3 do") == SCRIPT_ERROR);
+    CHECK(incomplete);
+    out[0] = '\0';
+    CHECK(EVAL("for i = 1, 3 do\nprint(i)\nend") == SCRIPT_OK);
+    CHECK(!incomplete);
+    CHECK_STR_EQ(out, "1\n2\n3\n");
+
+    /* Errors are reported and the session carries on. */
+    CHECK(EVAL("x = = 1") == SCRIPT_ERROR);
+    CHECK(!incomplete && strstr(message, "repl:1") != NULL);
+    CHECK(EVAL("error('boom')") == SCRIPT_ERROR);
+    CHECK(strstr(message, "boom") != NULL);
+    out[0] = '\0';
+    CHECK(EVAL("x") == SCRIPT_OK);
+    CHECK_STR_EQ(out, "21\n");
+
+    /* A script run in the session sees and leaves its globals. */
+    CHECK(script_session_run(s, "y = x + 1", strlen("y = x + 1"), "snippet", message, sizeof(message)) == SCRIPT_OK);
+    out[0] = '\0';
+    CHECK(EVAL("y") == SCRIPT_OK);
+    CHECK_STR_EQ(out, "22\n");
+
+    /* load() builds an eval loop from text, and refuses binary chunks. */
+    out[0] = '\0';
+    CHECK(EVAL("load('return 6 * 7')()") == SCRIPT_OK);
+    CHECK_STR_EQ(out, "42\n");
+    out[0] = '\0';
+    CHECK(EVAL("load('return +')") == SCRIPT_OK);
+    CHECK(strncmp(out, "nil\t", 4) == 0);
+    out[0] = '\0';
+    CHECK(EVAL("load('\\27Lua')") == SCRIPT_OK);
+    CHECK(strncmp(out, "nil\t", 4) == 0);
+
+    /* A runaway line is stopped and the session survives it. */
+    abort_after = 3; polls = 0;
+    CHECK(EVAL("while true do end") == SCRIPT_ABORTED);
+    abort_after = 0;
+    out[0] = '\0';
+    CHECK(EVAL("x") == SCRIPT_OK);
+    CHECK_STR_EQ(out, "21\n");
+
+    script_session_close(s);
+    /* ... and a new one starts from nothing. */
+    s = script_session_open(&host, message, sizeof(message));
+    CHECK(s != NULL);
+    out[0] = '\0';
+    CHECK(EVAL("x") == SCRIPT_OK);
+    CHECK_STR_EQ(out, "nil\n");
+    script_session_close(s);
+}
+
 void test_script(void) {
     char dir[] = "/tmp/coyote_script_XXXXXX", message[256];
     script_status_t status;
@@ -64,8 +146,8 @@ void test_script(void) {
     CHECK(status == SCRIPT_ERROR && strstr(message, "test:1") != NULL);
 
     /* Only the safe libraries are there. */
-    run(dir, "print(io, os, package, debug, load, loadfile, require, collectgarbage)", message, sizeof(message));
-    CHECK_STR_EQ(out, "nil\tnil\tnil\tnil\tnil\tnil\tnil\tnil\n");
+    run(dir, "print(io, os, package, debug, loadfile, require, collectgarbage)", message, sizeof(message));
+    CHECK_STR_EQ(out, "nil\tnil\tnil\tnil\tnil\tnil\tnil\n");
 
     /* Files: write, read, append, list, delete, in the root. */
     run(dir, "print(fs.write('a.txt', 'hello'))", message, sizeof(message));
@@ -137,6 +219,8 @@ void test_script(void) {
         for (int i = 0; i < 100; i++) strcat(deep, ")");
         CHECK(run(dir, deep, message, sizeof(message)) == SCRIPT_ERROR);
     }
+
+    check_session(dir);
 
     /* Binary chunks are refused. */
     CHECK(run(dir, "print(('\\27Lua'))", message, sizeof(message)) == SCRIPT_OK);

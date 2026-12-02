@@ -42,11 +42,7 @@ static void check_prepare(const char *name, const char *host, const char *path,
 
 static void check_all_providers(void) {
     check_prepare("deepseek", "api.deepseek.com", "/chat/completions", NULL, NULL);
-    check_prepare("openai", "api.openai.com", "/v1/chat/completions", NULL, NULL);
     check_prepare("mistral", "api.mistral.ai", "/v1/chat/completions", NULL, NULL);
-    check_prepare("gemini", "generativelanguage.googleapis.com",
-                  "/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse", "x-goog-api-key", NULL);
-    check_prepare("claude", "api.anthropic.com", "/v1/messages", "x-api-key", "anthropic-version: 2023-06-01");
 }
 
 static void check_rejections(void) {
@@ -58,7 +54,7 @@ static void check_rejections(void) {
 
     CHECK(ai_config_init(&config) == AI_CONFIG_OK);
     CHECK(cloud_provider_start_check(&config, true) == CLOUD_START_NOT_CLOUD);
-    select(&config, "openai");
+    select(&config, "deepseek");
     config.bearer_token[0] = '\0';
     CHECK(cloud_provider_start_check(&config, true) == CLOUD_START_NO_KEY);
     strcpy(config.bearer_token, "bad key");
@@ -66,14 +62,15 @@ static void check_rejections(void) {
     strcpy(config.bearer_token, "key");
     strcpy(config.host, "evil.example");
     CHECK(cloud_provider_start_check(&config, true) == CLOUD_START_BAD_ENDPOINT);
-    strcpy(config.host, AI_CONFIG_OPENAI_HOST);
+    strcpy(config.host, AI_CONFIG_DEEPSEEK_HOST);
     CHECK(cloud_provider_start_check(&config, false) == CLOUD_START_CLOCK_NOT_SYNCED);
     sse_provider_init(&provider, NULL, NULL);
     CHECK(cloud_provider_prepare(&config, false, hello, 1u, &provider, path, &request, &status) == CLOUD_PREPARE_NOT_READY);
     CHECK(status == CLOUD_START_CLOCK_NOT_SYNCED);
     CHECK(request.host == NULL);
-    CHECK_STR_EQ(cloud_provider_status_text("openai", 401), "API key rejected");
-    CHECK_STR_EQ(cloud_provider_status_text("gemini", 400), "API key or request refused");
+    CHECK_STR_EQ(cloud_provider_status_text("deepseek", 401), "API key rejected");
+    CHECK(cloud_provider_status_text("deepseek", 400) == NULL);
+    CHECK(cloud_provider_status_text("openai", 401) == NULL);   /* no longer a provider */
     CHECK(cloud_provider_status_text("ollama", 401) == NULL);
 }
 

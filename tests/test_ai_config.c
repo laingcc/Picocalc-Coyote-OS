@@ -45,7 +45,7 @@ static void check_incremental_parse(void) {
         "version=1\n"
         "ssid=Lab WiFi\n"
         "password=s3cret\n"
-        "provider=muse\n"
+        "provider=ollama\n"
         "host=192.0.2.7\n"
         "port=65535\n"
         "model=small:model\n"
@@ -61,7 +61,7 @@ static void check_incremental_parse(void) {
     CHECK(config.version == 1u);
     CHECK_STR_EQ(config.ssid, "Lab WiFi");
     CHECK_STR_EQ(config.password, "s3cret");
-    CHECK_STR_EQ(config.provider, "muse");
+    CHECK_STR_EQ(config.provider, "ollama");
     CHECK_STR_EQ(config.host, "192.0.2.7");
     CHECK(config.port == 65535u);
     CHECK_STR_EQ(config.model, "small:model");
@@ -232,7 +232,7 @@ static void check_serializer_bounds_and_round_trip(void) {
     size_t used = 0u;
 
     CHECK(parse_text(&config, &parser,
-                     "ssid=wifi\npassword=hidden\nprovider=muse\nhost=muse.local\nport=443\n"
+                     "ssid=wifi\npassword=hidden\nprovider=ollama\nhost=muse.local\nport=443\n"
                      "model=chat\nbearer_token=opaque\nconnect_timeout_ms=500\n"
                      "request_timeout_ms=1000\nidle_timeout_ms=100\nmax_predict=1\n", 7u) == AI_CONFIG_OK);
     CHECK(ai_config_serialize(&config, NULL, 0u, &required) == AI_CONFIG_NO_SPACE);
@@ -390,7 +390,7 @@ static void check_deepseek_defaults(void) {
     CHECK(parse_text(&config, &parser, "provider=ollama\nhost=wang.local\nmodel=llama3.2:1b\nbearer_token=any thing\n", 99u) == AI_CONFIG_OK);
     CHECK(!ai_config_is_deepseek(&config));
     CHECK(config.port == 11434u);
-    CHECK(parse_text(&config, &parser, "provider=muse\nhost=muse.local\nport=8443\nmodel=deepseek-chat\n", 99u) == AI_CONFIG_OK);
+    CHECK(parse_text(&config, &parser, "provider=ollama\nhost=muse.local\nport=8443\nmodel=deepseek-chat\n", 99u) == AI_CONFIG_OK);
     CHECK_STR_EQ(config.host, "muse.local");
     CHECK(!ai_config_is_deepseek(NULL));
 }
@@ -515,59 +515,61 @@ static void check_per_provider_tokens(void) {
     CHECK(ai_config_set_provider(&config, "deepseek") == AI_CONFIG_OK);
     CHECK(ai_config_set_provider_token(&config, "deepseek", "sk-deepseek") == AI_CONFIG_OK);
     CHECK_STR_EQ(config.bearer_token, "sk-deepseek");
-    CHECK(ai_config_set_provider(&config, "openai") == AI_CONFIG_OK);
+    CHECK(ai_config_set_provider(&config, "mistral") == AI_CONFIG_OK);
     CHECK_STR_EQ(config.bearer_token, "");
-    CHECK(ai_config_set_provider_token(&config, "openai", "sk-openai") == AI_CONFIG_OK);
+    CHECK(ai_config_set_provider_token(&config, "mistral", "sk-mistral") == AI_CONFIG_OK);
     CHECK(ai_config_set_provider(&config, "ollama") == AI_CONFIG_OK);
     CHECK_STR_EQ(config.bearer_token, "");
 
     CHECK(ai_config_set_provider(&config, "deepseek") == AI_CONFIG_OK);
     CHECK_STR_EQ(config.bearer_token, "sk-deepseek");
-    CHECK_STR_EQ(ai_config_provider_token(&config, "openai"), "sk-openai");
-    CHECK_STR_EQ(ai_config_provider_token(&config, "mistral"), "");
+    CHECK_STR_EQ(ai_config_provider_token(&config, "mistral"), "sk-mistral");
+    CHECK_STR_EQ(ai_config_provider_token(&config, "ollama"), "");
     CHECK_STR_EQ(ai_config_provider_token(&config, NULL), "");
 
     /* Both keys survive a save and a load, and neither leaks into the other. */
     CHECK(ai_config_serialize(&config, text, sizeof(text), &length) == AI_CONFIG_OK);
     CHECK(strstr(text, "bearer_token_deepseek=sk-deepseek\n") != NULL);
-    CHECK(strstr(text, "bearer_token_openai=sk-openai\n") != NULL);
+    CHECK(strstr(text, "bearer_token_mistral=sk-mistral\n") != NULL);
     CHECK(parse_text(&reloaded, &parser, text, 11u) == AI_CONFIG_OK);
     CHECK_STR_EQ(reloaded.bearer_token, "sk-deepseek");
-    CHECK_STR_EQ(ai_config_provider_token(&reloaded, "openai"), "sk-openai");
-    CHECK(ai_config_set_provider(&reloaded, "openai") == AI_CONFIG_OK);
-    CHECK_STR_EQ(reloaded.bearer_token, "sk-openai");
+    CHECK_STR_EQ(ai_config_provider_token(&reloaded, "mistral"), "sk-mistral");
+    CHECK(ai_config_set_provider(&reloaded, "mistral") == AI_CONFIG_OK);
+    CHECK_STR_EQ(reloaded.bearer_token, "sk-mistral");
     CHECK_STR_EQ(ai_config_provider_token(&reloaded, "deepseek"), "sk-deepseek");
 
     /* A file written before the slots existed still gives its key to the
      * provider it names, whichever line comes first. */
-    CHECK(parse_text(&reloaded, &parser, "provider=openai\nbearer_token=sk-legacy\n", 99u) ==
+    CHECK(parse_text(&reloaded, &parser, "provider=mistral\nbearer_token=sk-legacy\n", 99u) ==
           AI_CONFIG_OK);
     CHECK_STR_EQ(reloaded.bearer_token, "sk-legacy");
-    CHECK_STR_EQ(ai_config_provider_token(&reloaded, "openai"), "sk-legacy");
-    CHECK(parse_text(&reloaded, &parser, "bearer_token=sk-legacy\nprovider=openai\n", 99u) ==
+    CHECK_STR_EQ(ai_config_provider_token(&reloaded, "mistral"), "sk-legacy");
+    CHECK(parse_text(&reloaded, &parser, "bearer_token=sk-legacy\nprovider=mistral\n", 99u) ==
           AI_CONFIG_OK);
     CHECK_STR_EQ(reloaded.bearer_token, "sk-legacy");
-    CHECK_STR_EQ(ai_config_provider_token(&reloaded, "openai"), "sk-legacy");
+    CHECK_STR_EQ(ai_config_provider_token(&reloaded, "mistral"), "sk-legacy");
     /* ... and leaving that provider does not hand the key to the next one. */
-    CHECK(ai_config_set_provider(&reloaded, "gemini") == AI_CONFIG_OK);
+    CHECK(ai_config_set_provider(&reloaded, "deepseek") == AI_CONFIG_OK);
     CHECK_STR_EQ(reloaded.bearer_token, "");
-    CHECK_STR_EQ(ai_config_provider_token(&reloaded, "openai"), "sk-legacy");
+    CHECK_STR_EQ(ai_config_provider_token(&reloaded, "mistral"), "sk-legacy");
 
     /* A slot key wins over the legacy line for the same provider. */
     CHECK(parse_text(&reloaded, &parser,
-                     "provider=openai\nbearer_token=sk-legacy\nbearer_token_openai=sk-slot\n",
+                     "provider=mistral\nbearer_token=sk-legacy\nbearer_token_mistral=sk-slot\n",
                      99u) == AI_CONFIG_OK);
     CHECK_STR_EQ(reloaded.bearer_token, "sk-slot");
-    CHECK_STR_EQ(ai_config_provider_token(&reloaded, "openai"), "sk-slot");
+    CHECK_STR_EQ(ai_config_provider_token(&reloaded, "mistral"), "sk-slot");
 
     /* An unusable key is refused for a provider that is not even selected. */
-    CHECK(parse_text(&reloaded, &parser, "provider=ollama\nbearer_token_openai=bad key\n", 99u) ==
+    CHECK(parse_text(&reloaded, &parser, "provider=ollama\nbearer_token_mistral=bad key\n", 99u) ==
           AI_CONFIG_INVALID_VALUE);
-    CHECK_STR_EQ(ai_config_parser_error_key(&parser), "bearer_token_openai");
+    CHECK_STR_EQ(ai_config_parser_error_key(&parser), "bearer_token_mistral");
 
     CHECK(ai_config_token_slot(NULL) == AI_CONFIG_TOKEN_SLOTS);
     CHECK(ai_config_token_slot("bedrock") == AI_CONFIG_TOKEN_SLOTS);
-    CHECK(ai_config_token_slot("muse") == 1u);
+    CHECK(ai_config_token_slot("deepseek") == 1u);
+    CHECK(ai_config_token_slot("muse") == AI_CONFIG_TOKEN_SLOTS);   /* no longer a provider */
+    CHECK(ai_config_token_slot("openai") == AI_CONFIG_TOKEN_SLOTS);
     CHECK(ai_config_set_provider_token(NULL, "ollama", "k") == AI_CONFIG_INVALID_ARGUMENT);
     CHECK(ai_config_set_provider_token(&config, "ollama", NULL) == AI_CONFIG_INVALID_ARGUMENT);
     CHECK(ai_config_set_provider_token(&config, "bedrock", "k") == AI_CONFIG_INVALID_VALUE);
@@ -586,8 +588,32 @@ static void check_per_provider_tokens(void) {
 }
 
 
+/* A file written by an earlier firmware may hold keys of providers that are
+ * gone: it still loads, and they are not written back. */
+static void check_retired_providers(void) {
+    ai_config_t config;
+    ai_config_parser_t parser;
+    char text[2048];
+    size_t length = 0u;
+
+    CHECK(parse_text(&config, &parser,
+                     "provider=deepseek\nbearer_token_deepseek=sk-d\nbearer_token_muse=a\n"
+                     "bearer_token_openai=b\nbearer_token_gemini=c\nbearer_token_claude=d\n"
+                     "host_muse=bridge.local\n", 99u) == AI_CONFIG_OK);
+    CHECK_STR_EQ(config.bearer_token, "sk-d");
+    CHECK(ai_config_serialize(&config, text, sizeof(text), &length) == AI_CONFIG_OK);
+    CHECK(strstr(text, "muse") == NULL && strstr(text, "openai") == NULL);
+    CHECK(strstr(text, "gemini") == NULL && strstr(text, "claude") == NULL);
+    /* The providers themselves are not selectable or loadable. */
+    CHECK(ai_config_set_provider(&config, "muse") == AI_CONFIG_INVALID_VALUE);
+    CHECK(ai_config_set_provider(&config, "openai") == AI_CONFIG_INVALID_VALUE);
+    CHECK(ai_config_set_provider(&config, "gemini") == AI_CONFIG_INVALID_VALUE);
+    CHECK(ai_config_set_provider(&config, "claude") == AI_CONFIG_INVALID_VALUE);
+    CHECK(parse_text(&config, &parser, "provider=claude\n", 99u) == AI_CONFIG_INVALID_VALUE);
+}
+
 /* Each provider's endpoint is remembered across switches, like its key:
- * the Ollama server address and model, and the Muse bridge's host. */
+ * the Ollama server address and model. */
 static void check_per_provider_endpoints(void) {
     ai_config_t config;
     ai_config_t reloaded;
@@ -608,19 +634,6 @@ static void check_per_provider_endpoints(void) {
     CHECK(config.port == 8080u);
     CHECK_STR_EQ(config.model, "llama3.2:1b");
 
-    /* The Muse bridge's host survives the same trip. */
-    CHECK(ai_config_set_provider(&config, "muse") == AI_CONFIG_OK);
-    CHECK_STR_EQ(config.model, "muse");
-    CHECK(config.port == 8765u);
-    strcpy(config.host, "bridge.local");
-    CHECK(ai_config_set_provider(&config, "deepseek") == AI_CONFIG_OK);
-    CHECK_STR_EQ(config.host, "api.deepseek.com");
-    CHECK(ai_config_set_provider(&config, "muse") == AI_CONFIG_OK);
-    CHECK_STR_EQ(config.host, "bridge.local");
-    CHECK(config.port == 8765u);
-    CHECK_STR_EQ(config.model, "muse");
-    /* And Ollama's server is still there after all of that. */
-    CHECK(ai_config_set_provider(&config, "ollama") == AI_CONFIG_OK);
     CHECK_STR_EQ(config.host, "wang.local");
     CHECK(config.port == 8080u);
     CHECK_STR_EQ(config.model, "llama3.2:1b");
@@ -630,15 +643,12 @@ static void check_per_provider_endpoints(void) {
     CHECK(strstr(text, "host_ollama=wang.local\n") != NULL);
     CHECK(strstr(text, "port_ollama=8080\n") != NULL);
     CHECK(strstr(text, "model_ollama=llama3.2:1b\n") != NULL);
-    CHECK(strstr(text, "host_muse=bridge.local\n") != NULL);
     CHECK(parse_text(&reloaded, &parser, text, 11u) == AI_CONFIG_OK);
     CHECK(ai_config_set_provider(&reloaded, "deepseek") == AI_CONFIG_OK);
     CHECK(ai_config_set_provider(&reloaded, "ollama") == AI_CONFIG_OK);
     CHECK_STR_EQ(reloaded.host, "wang.local");
     CHECK(reloaded.port == 8080u);
     CHECK_STR_EQ(reloaded.model, "llama3.2:1b");
-    CHECK(ai_config_set_provider(&reloaded, "muse") == AI_CONFIG_OK);
-    CHECK_STR_EQ(reloaded.host, "bridge.local");
 
     /* A file written before the endpoints were remembered still works: the
      * endpoint in force is stashed when its provider is left. */
@@ -668,4 +678,5 @@ void test_ai_config(void) {
     check_set_provider();
     check_per_provider_tokens();
     check_per_provider_endpoints();
+    check_retired_providers();
 }

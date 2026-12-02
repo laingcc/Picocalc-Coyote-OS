@@ -296,7 +296,7 @@ static conv_store_status_t parse_messages(file_reader_t *r, chat_model_t *model,
         }
 
         total_conv_bytes += msg_len;
-        if (total_conv_bytes > (size_t)CHAT_MAX_MESSAGES * CHAT_MESSAGE_MAX) {
+        if (total_conv_bytes > CHAT_POOL_SIZE) {
             return CONV_STORE_TOO_LARGE;
         }
         if (msg_count >= CHAT_MAX_MESSAGES) {
@@ -666,7 +666,7 @@ conv_store_status_t conv_store_save(const chat_model_t *model,
         }
         total_bytes += m->length;
     }
-    if (total_bytes > (size_t)CHAT_MAX_MESSAGES * CHAT_MESSAGE_MAX) {
+    if (total_bytes > CHAT_POOL_SIZE) {
         return CONV_STORE_TOO_LARGE;
     }
 

@@ -6,14 +6,6 @@ const openai_compat_dialect_t openai_compat_deepseek = {
     "system", "max_tokens", 0u, 200, "", "DeepSeek error", true, false, OLLAMA_REQUEST_MAX,
 };
 
-/* The GPT-6 models reason before answering: the limit is
- * max_completion_tokens, which counts reasoning; temperature is not accepted
- * while reasoning is on; and "low" is the least effort all of them take. */
-const openai_compat_dialect_t openai_compat_openai = {
-    "developer", "max_completion_tokens", PROVIDER_REASONING_HEADROOM_TOKENS, -1,
-    ",\"reasoning_effort\":\"low\"", "OpenAI error", false, false, SSE_REQUEST_CAPACITY,
-};
-
 /* Mistral takes a temperature of at most 1.5, and its reasoning models send
  * content as an array of typed chunks. */
 const openai_compat_dialect_t openai_compat_mistral = {

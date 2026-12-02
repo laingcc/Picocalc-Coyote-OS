@@ -1,4 +1,5 @@
 #include "services/app_services.h"
+#include "agent/agent_tools.h"
 
 #if defined(COYOTE_NO_AI) && COYOTE_NO_AI
 
@@ -56,10 +57,15 @@ static struct {
     wifi_manager_t wifi;
     wifi_scan_t scan;
     http_stream_t stream;
-    ollama_provider_t provider;
-    /* The cloud providers' request and reply parser.  One serves all of
-     * them: only one request is ever in flight. */
-    sse_provider_t cloud;
+    /* The request buffer and reply parser of whichever provider is in use.
+     * Only one request is ever in flight, and a provider is initialised when
+     * its request starts, so the Ollama provider and the cloud providers'
+     * parser share one block of memory.  The same block is what the chat's
+     * size check builds a request into while nothing is in flight. */
+    union {
+        ollama_provider_t ollama;
+        sse_provider_t cloud;
+    } provider;
     char cloud_path[CLOUD_PROVIDER_PATH_CAPACITY];
     provider_event_callback_t callback;
     void *callback_context;
@@ -596,8 +602,6 @@ void app_services_init(void) {
     wifi_manager_init(&services.wifi, &wifi_ops, NULL);
     wifi_scan_init(&services.scan, &scan_ops, NULL);
     http_stream_init(&services.stream, &stream_ops, NULL);
-    ollama_provider_init(&services.provider, on_provider_event, NULL);
-    sse_provider_init(&services.cloud, on_provider_event, NULL);
     services.initialised = true;
 }
 
@@ -694,14 +698,14 @@ static int chat_start_cloud(const ollama_message_t *messages, size_t message_cou
     http_stream_request_t request;
     uint32_t now;
 
-    sse_provider_init(&services.cloud, on_provider_event, NULL);
+    sse_provider_init(&services.provider.cloud, on_provider_event, NULL);
     if (cloud_provider_prepare(&services.config, time_service_trusted_now(&now), messages, message_count,
-                               &services.cloud, services.cloud_path, &request, NULL) != CLOUD_PREPARE_OK) {
+                               &services.provider.cloud, services.cloud_path, &request, NULL) != CLOUD_PREPARE_OK) {
         return -1;
     }
     request.sink.feed = cloud_sink_feed;
     request.sink.finish = cloud_sink_finish;
-    request.sink.context = &services.cloud;
+    request.sink.context = &services.provider.cloud;
     request.connect_timeout_ms = services.config.connect_timeout_ms;
     request.idle_timeout_ms = services.config.idle_timeout_ms;
     request.request_timeout_ms = services.config.request_timeout_ms;
@@ -727,10 +731,10 @@ int app_services_chat_start(const ollama_message_t *messages,
     if (strcmp(services.config.provider, AI_CONFIG_PROVIDER_OLLAMA) != 0) {
         return -1;
     }
-    ollama_provider_init(&services.provider, on_provider_event, NULL);
-    if (ollama_provider_build_request(&services.provider, services.config.model, messages, message_count,
+    ollama_provider_init(&services.provider.ollama, on_provider_event, NULL);
+    if (ollama_provider_build_request(&services.provider.ollama, services.config.model, messages, message_count,
                                       (int)services.config.max_predict,
-                                      services.config.system_prompt,
+                                      agent_system_prompt(services.config.system_prompt),
                                       (int)services.config.temperature) != 0) {
         return -1;
     }
@@ -742,14 +746,14 @@ int app_services_chat_start(const ollama_message_t *messages,
     request.path = ollama_provider_path();
     request.content_type = ollama_provider_content_type();
     /* The key or bridge token, if one is set; empty leaves the request as it
-     * was.  This host is the user's own - a plain Ollama or the Muse bridge -
+     * was.  This host is the user's own - a plain Ollama -
      * so the token is allowed to travel without TLS. */
     request.bearer_token = services.config.bearer_token[0] != '\0' ? services.config.bearer_token : NULL;
     request.allow_plain_token = true;
-    request.body = ollama_provider_request(&services.provider);
+    request.body = ollama_provider_request(&services.provider.ollama);
     request.sink.feed = sink_feed;
     request.sink.finish = sink_finish;
-    request.sink.context = &services.provider;
+    request.sink.context = &services.provider.ollama;
     request.connect_timeout_ms = services.config.connect_timeout_ms;
     request.idle_timeout_ms = services.config.idle_timeout_ms;
     request.request_timeout_ms = services.config.request_timeout_ms;
@@ -762,6 +766,10 @@ void app_services_chat_cancel(void) {
 
 bool app_services_chat_active(void) {
     return http_stream_is_active(&services.stream);
+}
+
+ollama_provider_t *app_services_scratch_provider(void) {
+    return &services.provider.ollama;
 }
 
 http_stream_state_t app_services_chat_state(void) {

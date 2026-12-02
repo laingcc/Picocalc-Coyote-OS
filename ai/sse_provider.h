@@ -12,8 +12,7 @@
  * What the cloud providers share: a fixed-capacity request body the transport
  * reads by offset, and a strict reader for a server-sent event reply.
  *
- * Each provider (ai/openai_compat, ai/claude_provider, ai/gemini_provider)
- * builds its own JSON into the body with the sse_append_* functions and
+ * Each provider (ai/openai_compat) builds its own JSON into the body with the sse_append_* functions and
  * supplies an sse_format_t that says what its reply lines mean.  Everything
  * that must be the same for all of them lives here once: the line framing,
  * the size limits, the terminal rules and the failure latch.
@@ -45,13 +44,14 @@
  * larger than that bound by more than any of them can add: whatever the
  * Ollama builder accepts, each cloud builder can also serialise. */
 #define SSE_REQUEST_CAPACITY (OLLAMA_REQUEST_MAX + 512u)
-/* Gemini sends a reply in few, large records; the others stay under 2 KB. */
+/* The reply lines the supported providers send stay under 2 KB; the buffer
+ * leaves room for a provider that sends fewer, larger records. */
 #define SSE_LINE_CAPACITY 8192u
 #define SSE_ERROR_MAX 96u
 #define SSE_KEY_MAX 24u
 
 /* Worst-case static storage for one sse_provider_t. */
-#define SSE_PROVIDER_STORAGE_MAX_BYTES 20480u
+#define SSE_PROVIDER_STORAGE_MAX_BYTES 90112u
 
 #define SSE_ERROR_OVERSIZED "reply line too long"
 #define SSE_ERROR_MALFORMED "malformed reply stream"

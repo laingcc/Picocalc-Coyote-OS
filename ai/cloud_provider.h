@@ -22,14 +22,9 @@
  *     verified TLS adapter or not at all;
  *   - the key travels in the provider's header and nowhere else.
  *
- *   provider  path                                           key header
- *   deepseek  /chat/completions                              Authorization: Bearer
- *   openai    /v1/chat/completions                           Authorization: Bearer
- *   mistral   /v1/chat/completions                           Authorization: Bearer
- *   gemini    /v1beta/models/<model>:streamGenerateContent   x-goog-api-key
- *             ?alt=sse
- *   claude    /v1/messages                                   x-api-key, with
- *                                                            anthropic-version: 2023-06-01
+ *   provider  path                    key header
+ *   deepseek  /chat/completions       Authorization: Bearer
+ *   mistral   /v1/chat/completions    Authorization: Bearer
  *
  * Whichever provider built the request, its reply is read with
  * sse_provider_feed and sse_provider_finish.

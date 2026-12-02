@@ -318,12 +318,10 @@ static void check_deepseek_provider(void) {
     CHECK_STR_EQ(config.ssid, "Home Net");
     CHECK(chat_settings_set(&config, CHAT_SETTING_HOST, "wang.local") == AI_CONFIG_OK);
     CHECK(chat_settings_set(&config, CHAT_SETTING_MODEL, "llama3.2:1b") == AI_CONFIG_OK);
-    /* Muse is selectable: it fills in the bridge's port and its one model,
-     * leaving the host for the user to type. */
-    CHECK(chat_settings_set(&config, CHAT_SETTING_PROVIDER, "muse") == AI_CONFIG_OK);
-    CHECK_STR_EQ(config.provider, "muse");
-    CHECK(config.port == AI_CONFIG_MUSE_PORT);
-    CHECK_STR_EQ(config.model, AI_CONFIG_MUSE_MODEL);
+    /* Providers this firmware no longer has cannot be chosen. */
+    CHECK(chat_settings_set(&config, CHAT_SETTING_PROVIDER, "muse") == AI_CONFIG_INVALID_VALUE);
+    CHECK(chat_settings_set(&config, CHAT_SETTING_PROVIDER, "openai") == AI_CONFIG_INVALID_VALUE);
+    CHECK_STR_EQ(config.provider, "ollama");
 }
 
 static void check_api_key_is_never_shown(void) {
@@ -381,18 +379,18 @@ static void check_api_key_survives_provider_switch(void) {
     ai_config_init(&config);
     CHECK(chat_settings_set(&config, CHAT_SETTING_PROVIDER, "deepseek") == AI_CONFIG_OK);
     CHECK(chat_settings_set(&config, CHAT_SETTING_API_KEY, "sk-deep") == AI_CONFIG_OK);
-    CHECK(chat_settings_set(&config, CHAT_SETTING_PROVIDER, "openai") == AI_CONFIG_OK);
+    CHECK(chat_settings_set(&config, CHAT_SETTING_PROVIDER, "mistral") == AI_CONFIG_OK);
 
-    /* The DeepSeek key is not offered to OpenAI... */
+    /* The DeepSeek key is not offered to Mistral... */
     CHECK_STR_EQ(config.bearer_token, "");
     CHECK_STR_EQ(ai_config_provider_token(&config, "deepseek"), "sk-deep");
 
-    CHECK(chat_settings_set(&config, CHAT_SETTING_API_KEY, "sk-openai") == AI_CONFIG_OK);
+    CHECK(chat_settings_set(&config, CHAT_SETTING_API_KEY, "sk-mistral") == AI_CONFIG_OK);
     CHECK(chat_settings_set(&config, CHAT_SETTING_PROVIDER, "deepseek") == AI_CONFIG_OK);
 
     /* ...and coming back never means retyping it. */
     CHECK_STR_EQ(config.bearer_token, "sk-deep");
-    CHECK_STR_EQ(ai_config_provider_token(&config, "openai"), "sk-openai");
+    CHECK_STR_EQ(ai_config_provider_token(&config, "mistral"), "sk-mistral");
     chat_settings_format(&config, CHAT_SETTING_API_KEY, out, sizeof(out));
     CHECK_STR_EQ(out, "********");
 

@@ -35,6 +35,8 @@ set(COYOTE_SOURCES
         calc/calc_vars.c
         script/script.c
         script/script_mode.c
+        script/script_capture.c
+        script/console.c
         keyboard_definition.h
         tinyexpr/tinyexpr.c
         config.h
@@ -47,11 +49,10 @@ set(COYOTE_SOURCES
         ai/sse_provider.c
         ai/openai_compat.c
         ai/deepseek_provider.c
-        ai/claude_provider.c
-        ai/gemini_provider.c
         ai/cloud_provider.c
         ai/chat_model.c
         ai/chat_request.c
+        agent/agent_tools.c
         ai/chat_settings.c
         ai/chat_layout.c
         net/wifi_manager.c
@@ -81,11 +82,10 @@ if (COYOTE_NO_AI)
         ai/sse_provider.c
         ai/openai_compat.c
         ai/deepseek_provider.c
-        ai/claude_provider.c
-        ai/gemini_provider.c
         ai/cloud_provider.c
         ai/chat_model.c
         ai/chat_request.c
+        agent/agent_tools.c
         ai/chat_settings.c
         ai/chat_layout.c
         net/wifi_manager.c

@@ -258,6 +258,20 @@ static int api_sleep(lua_State *L) {
     return 0;
 }
 
+/* load(text [, name]): compile a string of Lua, as a function, or nil and the
+ * reason.  Text only, never a binary chunk: that is what lets a script build
+ * its own eval loop without being able to hand Lua bytecode it did not write. */
+static int api_load(lua_State *L) {
+    size_t length;
+    const char *text = luaL_checklstring(L, 1, &length);
+    const char *name = luaL_optstring(L, 2, "=load");
+
+    if (luaL_loadbufferx(L, text, length, name, "t") == LUA_OK) return 1;
+    lua_pushnil(L);
+    lua_insert(L, -2);
+    return 2;
+}
+
 static int api_millis(lua_State *L) {
     state_t *st = state_of(L);
     lua_pushinteger(L, st->host->millis != NULL ? (lua_Integer)st->host->millis(st->host->ctx) : 0);
@@ -301,6 +315,7 @@ static void open_libs(lua_State *L) {
     lua_register(L, "sleep", api_sleep);
     lua_register(L, "millis", api_millis);
     lua_register(L, "dofile", do_file);
+    lua_register(L, "load", api_load);
 }
 
 /* ---- running ---------------------------------------------------------------- */
@@ -322,31 +337,135 @@ static int run_chunk(lua_State *L, const char *source, size_t length, const char
     return lua_pcall(L, 0, 0, base + 1);
 }
 
-script_status_t script_run(const script_host_t *host, const char *source, size_t length,
-                           const char *name, char *message, size_t capacity) {
-    state_t st = {host, 0u, false};
-    lua_State *L = lua_newstate(limited_alloc, &st);
-    script_status_t status = SCRIPT_OK;
+/* ---- sessions ---------------------------------------------------------------
+ * A session is one Lua state that stays open between calls: what a line
+ * defines, the next can use.  script_run is a session that runs one script. */
+
+struct script_session {
+    state_t st;
+    lua_State *L;
+    bool open;
+};
+
+static script_session_t the_session;   /* one at a time: the memory budget is for one */
+
+static script_status_t chunk_status(script_session_t *s, int rc, char *message, size_t capacity) {
+    if (rc == LUA_OK) return SCRIPT_OK;
+    if (s->st.aborted) {
+        snprintf(message, capacity, "stopped");
+        return SCRIPT_ABORTED;
+    }
+    snprintf(message, capacity, "%s", lua_tostring(s->L, -1) != NULL ? lua_tostring(s->L, -1) : "error");
+    lua_pop(s->L, 1);
+    return SCRIPT_ERROR;
+}
+
+script_session_t *script_session_open(const script_host_t *host, char *message, size_t capacity) {
+    script_session_t *s = &the_session;
     char path[128];
     size_t init_len;
-    int rc = LUA_OK;
 
+    if (s->open || host == NULL) return NULL;
+    memset(s, 0, sizeof(*s));
+    s->st.host = host;
+    s->L = lua_newstate(limited_alloc, &s->st);
     if (capacity > 0u) message[0] = '\0';
-    if (L == NULL) { snprintf(message, capacity, "out of memory"); return SCRIPT_ERROR; }
-    open_libs(L);
-    lua_sethook(L, hook, LUA_MASKCOUNT, HOOK_INTERVAL);
+    if (s->L == NULL) {
+        snprintf(message, capacity, "out of memory");
+        return NULL;
+    }
+    s->open = true;
+    open_libs(s->L);
+    lua_sethook(s->L, hook, LUA_MASKCOUNT, HOOK_INTERVAL);
 
     if (snprintf(path, sizeof(path), "%s/init.lua", host->root) < (int)sizeof(path) &&
-        read_file(path, scratch, SCRIPT_FILE_MAX, &init_len))
-        rc = run_chunk(L, scratch, init_len, "init.lua");
-    if (rc == LUA_OK) rc = run_chunk(L, source, length, name);
-    if (rc != LUA_OK) {
-        if (st.aborted) { snprintf(message, capacity, "stopped"); status = SCRIPT_ABORTED; }
-        else {
-            snprintf(message, capacity, "%s", lua_tostring(L, -1) != NULL ? lua_tostring(L, -1) : "error");
-            status = SCRIPT_ERROR;
+        read_file(path, scratch, SCRIPT_FILE_MAX, &init_len)) {
+        int rc = run_chunk(s->L, scratch, init_len, "init.lua");
+        if (rc != LUA_OK) {
+            script_status_t status = chunk_status(s, rc, message, capacity);
+            (void)status;
+            script_session_close(s);
+            return NULL;
         }
     }
-    lua_close(L);
+    return s;
+}
+
+void script_session_close(script_session_t *s) {
+    if (s == NULL || !s->open) return;
+    lua_close(s->L);
+    s->L = NULL;
+    s->open = false;
+}
+
+script_status_t script_session_run(script_session_t *s, const char *source, size_t length,
+                                   const char *name, char *message, size_t capacity) {
+    s->st.aborted = false;
+    return chunk_status(s, run_chunk(s->L, source, length, name), message, capacity);
+}
+
+/* Print the values a line left on the stack, as lua.c does. */
+static void print_results(script_session_t *s, int count) {
+    lua_State *L = s->L;
+
+    if (count <= 0) return;
+    lua_getglobal(L, "print");
+    lua_insert(L, lua_gettop(L) - count);
+    lua_pcall(L, count, 0, 0);
+}
+
+script_status_t script_session_eval(script_session_t *s, const char *line, size_t length,
+                                    char *message, size_t capacity, bool *incomplete) {
+    lua_State *L = s->L;
+    int base = lua_gettop(L), rc;
+    luaL_Buffer expr;
+
+    if (incomplete != NULL) *incomplete = false;
+    if (capacity > 0u) message[0] = '\0';
+    s->st.aborted = false;
+
+    /* First as an expression, so "1+2" shows 3; failing that, as statements. */
+    luaL_buffinit(L, &expr);
+    luaL_addstring(&expr, "return ");
+    luaL_addlstring(&expr, line, length);
+    luaL_pushresult(&expr);
+    rc = luaL_loadbufferx(L, lua_tostring(L, -1), lua_rawlen(L, -1), "=repl", "t");
+    lua_remove(L, base + 1);               /* the "return ..." text */
+    if (rc != LUA_OK) {
+        lua_pop(L, 1);                     /* its error: the statement form says what is wrong */
+        rc = luaL_loadbufferx(L, line, length, "=repl", "t");
+        if (rc != LUA_OK) {
+            const char *text = lua_tostring(L, -1);
+            size_t n = text != NULL ? strlen(text) : 0u;
+            if (incomplete != NULL && n >= 5u && strcmp(text + n - 5u, "<eof>") == 0) *incomplete = true;
+            snprintf(message, capacity, "%s", text != NULL ? text : "error");
+            lua_settop(L, base);
+            return SCRIPT_ERROR;
+        }
+    }
+    lua_pushcfunction(L, message_handler);
+    lua_insert(L, base + 1);
+    rc = lua_pcall(L, 0, LUA_MULTRET, base + 1);
+    lua_remove(L, base + 1);
+    if (rc == LUA_OK) {
+        print_results(s, lua_gettop(L) - base);
+        lua_settop(L, base);
+        return SCRIPT_OK;
+    }
+    {
+        script_status_t status = chunk_status(s, rc, message, capacity);
+        lua_settop(L, base);
+        return status;
+    }
+}
+
+script_status_t script_run(const script_host_t *host, const char *source, size_t length,
+                           const char *name, char *message, size_t capacity) {
+    script_session_t *s = script_session_open(host, message, capacity);
+    script_status_t status;
+
+    if (s == NULL) return SCRIPT_ERROR;
+    status = script_session_run(s, source, length, name, message, capacity);
+    script_session_close(s);
     return status;
 }

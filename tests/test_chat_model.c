@@ -131,24 +131,72 @@ static void check_partial_preservation(void) {
 
 static void check_capacity_eviction(void) {
     chat_model_t model;
+    char user[16], assistant[16];
     chat_model_init(&model, measure, NULL, 100000u);
 
-    run_turn(&model, "u1", "a1");
-    run_turn(&model, "u2", "a2");
-    run_turn(&model, "u3", "a3");
-    run_turn(&model, "u4", "a4");
-    CHECK(chat_model_message_count(&model) == 8);
+    for (unsigned turn = 1u; turn <= CHAT_MAX_TURNS; turn++) {
+        snprintf(user, sizeof(user), "u%u", turn);
+        snprintf(assistant, sizeof(assistant), "a%u", turn);
+        run_turn(&model, user, assistant);
+    }
+    CHECK(chat_model_message_count(&model) == CHAT_MAX_MESSAGES);
     CHECK_STR_EQ(chat_model_message_at(&model, 0)->text, "u1");
 
-    /* A fifth turn evicts the oldest complete turn. */
-    run_turn(&model, "u5", "a5");
-    CHECK(chat_model_message_count(&model) == 8);
+    /* One turn more evicts the oldest complete turn. */
+    snprintf(user, sizeof(user), "u%u", CHAT_MAX_TURNS + 1u);
+    snprintf(assistant, sizeof(assistant), "a%u", CHAT_MAX_TURNS + 1u);
+    run_turn(&model, user, assistant);
+    CHECK(chat_model_message_count(&model) == CHAT_MAX_MESSAGES);
     CHECK(chat_model_message_at(&model, 0)->role == CHAT_ROLE_USER);
     CHECK_STR_EQ(chat_model_message_at(&model, 0)->text, "u2");
     CHECK_STR_EQ(chat_model_message_at(&model, 2)->text, "u3");
-    CHECK_STR_EQ(chat_model_message_at(&model, 4)->text, "u4");
-    CHECK_STR_EQ(chat_model_message_at(&model, 6)->text, "u5");
-    CHECK_STR_EQ(chat_model_message_at(&model, 7)->text, "a5");
+    CHECK_STR_EQ(chat_model_message_at(&model, CHAT_MAX_MESSAGES - 2u)->text, user);
+    CHECK_STR_EQ(chat_model_message_at(&model, CHAT_MAX_MESSAGES - 1u)->text, assistant);
+}
+
+/* Long messages are held by the pool, not by a slot each: the oldest turns go
+ * when the pool is full, the reply still has room, and nothing is corrupted. */
+static void check_pool_eviction(void) {
+    static chat_model_t model;
+    static char big[3000];
+
+    chat_model_init(&model, measure, NULL, 1000000u);
+    memset(big, 'x', sizeof(big) - 1u);
+    big[sizeof(big) - 1u] = '\0';
+
+    for (int turn = 0; turn < 40; turn++) {
+        big[0] = (char)('a' + turn % 26);
+        CHECK(chat_model_composer_append(&model, big, 400u) == 0);
+        CHECK(chat_model_submit(&model) == 0);
+        CHECK(chat_model_append_response(&model, big, sizeof(big) - 1u) == 0);
+        chat_model_complete_response(&model);
+        CHECK(model.pool_used <= CHAT_POOL_SIZE);
+        /* Every message still reads back whole. */
+        for (size_t i = 0u; i < chat_model_message_count(&model); i++) {
+            const chat_message_t *m = chat_model_message_at(&model, i);
+            CHECK(strlen(m->text) == m->length);
+        }
+    }
+    /* 40 turns of ~3.4 KB do not fit in the pool (less the reserve), so the
+     * pool, not the message count, is what held the history back. */
+    CHECK(chat_model_message_count(&model) < CHAT_MAX_MESSAGES);
+    CHECK(chat_model_message_count(&model) >= 2u);
+    CHECK(chat_model_message_at(&model, chat_model_message_count(&model) - 2u)->text[0] == 'a' + 39 % 26);
+    CHECK(CHAT_POOL_SIZE - model.pool_used >= CHAT_REPLY_RESERVE - 400u);
+
+    /* A reply stops at the pool's end rather than overrunning it. */
+    chat_model_reset(&model);
+    CHECK(chat_model_composer_append(&model, "q", 1u) == 0);
+    CHECK(chat_model_submit(&model) == 0);
+    for (int i = 0; i < 4; i++) CHECK(chat_model_append_response(&model, big, 1000u) == 0);
+    CHECK(chat_model_message_at(&model, 1)->length == 4000u);
+    size_t before = model.pool_used;
+    int refused = 0;
+    for (int i = 0; i < 20; i++) {
+        if (chat_model_append_response(&model, big, 1000u) != 0) { refused = 1; break; }
+    }
+    CHECK(refused == 1);
+    CHECK(model.pool_used >= before && model.pool_used <= CHAT_POOL_SIZE);
 }
 
 static void check_bound_eviction(void) {
@@ -246,34 +294,34 @@ static void check_provider_integration_eviction(void) {
     chat_model_init(&model, provider_measure, NULL, OLLAMA_REQUEST_MAX);
     CHECK(chat_model_message_count(&model) == 0u);
 
-    /* Each turn is 199 quotes plus a distinct leading letter; escaping doubles
-     * the quotes, so only a couple of turns fit inside OLLAMA_REQUEST_MAX. */
-    for (int turn = 0; turn < 5; turn++) {
-        char text[200];
+    /* A turn is 400 quotes asked and 1,500 answered, each with a distinct
+     * leading letter; escaping doubles the quotes, so about seventeen turns
+     * fit inside OLLAMA_REQUEST_MAX and the oldest go as more arrive. */
+    int evicted = 0;
+    for (int turn = 0; turn < 40; turn++) {
+        char text[1500];
+        size_t before = chat_model_message_count(&model);
         memset(text, '"', sizeof(text));
-        text[0] = (char)('a' + turn);
-        CHECK(chat_model_composer_append(&model, text, sizeof(text)) == 0);
+        text[0] = (char)('a' + turn % 26);
+        CHECK(chat_model_composer_append(&model, text, 400u) == 0);
         CHECK(chat_model_submit(&model) == 0);
+        if (chat_model_message_count(&model) < before + 2u) evicted = 1;
+        /* What is sent for this turn (everything but the empty reply) fits the
+         * bound; the reply it then receives is counted at the next turn. */
+        CHECK(provider_measure(NULL, model.messages, chat_model_message_count(&model) - 1u, NULL, 0u) <=
+              OLLAMA_REQUEST_MAX);
         CHECK(chat_model_append_response(&model, text, sizeof(text)) == 0);
         chat_model_complete_response(&model);
-
         CHECK(chat_model_message_count(&model) <= CHAT_MAX_MESSAGES);
-        /* The retained transcript must still serialise inside the bound. */
-        CHECK(provider_measure(NULL, model.messages, model.message_count, NULL, 0u) <= OLLAMA_REQUEST_MAX);
-
-        /* The third turn already forces size-based eviction down to two turns
-         * (four messages); the eight-message capacity cap has not yet applied. */
-        if (turn >= 2) {
-            CHECK(chat_model_message_count(&model) == 4u);
-        }
     }
 
-    /* Five turns cannot fit; the oldest turns were evicted, leaving the two
-     * most recent (turns 3 and 4, whose leading letters are 'd' and 'e'). */
-    CHECK(chat_model_message_count(&model) == 4u);
+    /* Forty turns cannot fit, and it was the size bound that stopped them,
+     * well before the message-count cap. */
+    CHECK(evicted == 1);
+    CHECK(chat_model_message_count(&model) < CHAT_MAX_MESSAGES);
+    CHECK(chat_model_message_count(&model) >= 4u);
     CHECK(chat_model_message_at(&model, 0)->role == CHAT_ROLE_USER);
-    CHECK(chat_model_message_at(&model, 0)->text[0] == 'd');
-    CHECK(chat_model_message_at(&model, 2)->text[0] == 'e');
+    CHECK(chat_model_message_at(&model, chat_model_message_count(&model) - 2u)->text[0] == 'a' + 39 % 26);
 }
 
 static void check_append_message(void) {
@@ -317,12 +365,10 @@ static void check_append_message(void) {
     CHECK(chat_model_append_message(&model, CHAT_ROLE_USER, overlong, CHAT_MESSAGE_MAX + 1u) == -1);
     CHECK(chat_model_message_count(&model) == 3u);
 
-    /* Fill to capacity (8 messages total, 3 currently) */
-    CHECK(chat_model_append_message(&model, CHAT_ROLE_ASSISTANT, "m3", 2u) == 0);
-    CHECK(chat_model_append_message(&model, CHAT_ROLE_USER, "m4", 2u) == 0);
-    CHECK(chat_model_append_message(&model, CHAT_ROLE_ASSISTANT, "m5", 2u) == 0);
-    CHECK(chat_model_append_message(&model, CHAT_ROLE_USER, "m6", 2u) == 0);
-    CHECK(chat_model_append_message(&model, CHAT_ROLE_ASSISTANT, "m7", 2u) == 0);
+    /* Fill to capacity (CHAT_MAX_MESSAGES in all, 3 currently) */
+    for (size_t i = 3u; i < CHAT_MAX_MESSAGES; i++) {
+        CHECK(chat_model_append_message(&model, (i % 2u) ? CHAT_ROLE_ASSISTANT : CHAT_ROLE_USER, "mm", 2u) == 0);
+    }
     CHECK(chat_model_message_count(&model) == CHAT_MAX_MESSAGES);
 
     /* Exceeding capacity rejected */
@@ -344,6 +390,7 @@ void test_chat_model(void) {
     check_oversized_response();
     check_partial_preservation();
     check_capacity_eviction();
+    check_pool_eviction();
     check_bound_eviction();
     check_reject_oversized_submission();
     check_null_preconditions();

@@ -111,18 +111,18 @@ static void check_rejections(void) {
     ollama_provider_init(&provider, collect, &log);
 
     ollama_message_t one[1] = {{"user", "hi"}};
-    ollama_message_t many[9];
-    for (size_t i = 0; i < 9; i++) {
+    ollama_message_t many[OLLAMA_MAX_MESSAGES + 1u];
+    for (size_t i = 0; i < OLLAMA_MAX_MESSAGES + 1u; i++) {
         many[i].role = "user";
         many[i].content = "x";
     }
 
     CHECK(ollama_provider_build_request(&provider, "", one, 1, 8, "", 80) == -1);
-    CHECK(ollama_provider_build_request(&provider, "m", many, 9, 8, "", 80) == -1);
+    CHECK(ollama_provider_build_request(&provider, "m", many, OLLAMA_MAX_MESSAGES + 1u, 8, "", 80) == -1);
     CHECK(ollama_provider_build_request(&provider, "m", one, 1, -1, "", 80) == -1);
 
     /* A message too large for the fixed request buffer is rejected. */
-    char big[3000];
+    char big[OLLAMA_REQUEST_MAX + 1000u];
     memset(big, 'a', sizeof(big) - 1u);
     big[sizeof(big) - 1u] = '\0';
     ollama_message_t huge[1] = {{"user", big}};

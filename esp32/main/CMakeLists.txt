@@ -12,6 +12,8 @@ idf_component_register(
         ${ROOT}/calc/calc_vars.c
         ${ROOT}/script/script.c
         ${ROOT}/script/script_mode.c
+        ${ROOT}/script/script_capture.c
+        ${ROOT}/script/console.c
         ${ROOT}/tinyexpr/tinyexpr.c
         ${ROOT}/storage/file_store.c
         ${ROOT}/storage/screenshot.c

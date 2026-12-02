@@ -7,12 +7,15 @@
 /*
  * Fixed-capacity chat transcript model.
  *
- * Storage is entirely static: at most CHAT_MAX_MESSAGES messages of
- * CHAT_MESSAGE_MAX bytes (plus NUL) each, and a CHAT_COMPOSER_MAX byte (plus
- * NUL) composer.  Messages are stored as complete user/assistant pairs.  When a
- * new turn is submitted the model evicts the oldest complete turn until the
- * projected request (as measured by the caller-supplied callback) fits within
- * max_request_bytes and there is room for the new pair.
+ * Storage is entirely static: the text of every message shares one pool of
+ * CHAT_POOL_SIZE bytes, so a transcript of many short messages (as a script
+ * loop makes) costs what it holds and not a full slot each; at most
+ * CHAT_MAX_MESSAGES messages of up to CHAT_MESSAGE_MAX bytes each.  The composer
+ * is CHAT_COMPOSER_MAX bytes (plus NUL).  Messages are stored as complete
+ * user/assistant pairs.  When a new turn is submitted the model evicts the
+ * oldest complete turn until the projected request (as measured by the
+ * caller-supplied callback) fits within max_request_bytes, there is room for
+ * the new pair, and the pool has CHAT_REPLY_RESERVE bytes left for the reply.
  *
  * A submission is rejected when the composer is empty, when the turn cannot fit
  * the request bound, or when a response is already streaming.  A response that
@@ -31,14 +34,18 @@
  * the remaining capacity or a NULL buffer with a non-zero length.
  */
 
-#define CHAT_MAX_MESSAGES 8u
-#define CHAT_MAX_TURNS 4u
+#define CHAT_MAX_MESSAGES 64u
+#define CHAT_MAX_TURNS 32u
 #define CHAT_MESSAGE_MAX 4095u
 #define CHAT_COMPOSER_MAX 511u
+/* The bytes all the messages' text (and its NULs) share. */
+#define CHAT_POOL_SIZE 65536u
+/* Pool space a submitted turn leaves free for its reply to grow into. */
+#define CHAT_REPLY_RESERVE 4096u
 
 /* Worst-case static storage for one chat_model_t.  Generous enough for the
  * 64-bit host build while still proving the firmware budget on the target. */
-#define CHAT_MODEL_STORAGE_MAX_BYTES 36864u
+#define CHAT_MODEL_STORAGE_MAX_BYTES 73728u
 
 typedef enum {
     CHAT_ROLE_USER = 0,
@@ -50,9 +57,11 @@ typedef enum {
     CHAT_STATE_STREAMING = 1
 } chat_state_t;
 
+/* text points into the model's pool and is NUL-terminated; it stays valid until
+ * the next call that adds or evicts a message. */
 typedef struct {
     chat_role_t role;
-    char text[CHAT_MESSAGE_MAX + 1u];
+    char *text;
     size_t length;
     bool partial;
 } chat_message_t;
@@ -70,6 +79,8 @@ typedef size_t (*chat_request_measure_fn)(void *context,
 
 typedef struct {
     chat_message_t messages[CHAT_MAX_MESSAGES];
+    char pool[CHAT_POOL_SIZE];
+    size_t pool_used;
     size_t message_count;
     size_t in_flight_index;
     chat_state_t state;

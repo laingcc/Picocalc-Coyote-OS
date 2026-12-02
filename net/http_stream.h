@@ -75,8 +75,9 @@
  */
 
 /*
- * Room for the longest head any provider sends.  That is Gemini's, with a key
- * of the greatest length the configuration can hold (256 bytes):
+ * Room for the longest head any request sends: a header carrying a key of the
+ * greatest length the configuration can hold (256 bytes), such as the
+ * x-goog-api-key form the transport still supports:
  *
  *   request line, longest model path             80
  *   Host                                         41
@@ -84,9 +85,8 @@
  *   Content-Type, Content-Length, Connection     73
  *   blank line                                    2
  *
- * 470 bytes; Claude's, with its version header, is 395.  The bridge's token is
- * shorter than a cloud key, so it fits here too.  Rounded up with room to
- * spare, and checked by the tests with a longest key for every provider.
+ * 470 bytes.  Rounded up with room to spare, and checked by the tests with a
+ * longest key.
  */
 #define HTTP_STREAM_REQUEST_HEAD_MAX 768u
 #define HTTP_STREAM_SEND_WINDOW 256u
@@ -217,11 +217,11 @@ typedef struct {
     const char *path;
     const char *content_type;
     /* Sent as "Authorization: Bearer ***" when not NULL or empty, and only
-     * over TLS unless allow_plain_token says the host is the bridge on this
+     * over TLS unless allow_plain_token says the host is the user's own on this
      * LAN; it must then be a valid bearer token, and is never logged. */
     const char *bearer_token;
-    /* Set only for the Muse bridge, which speaks plain HTTP: the token above
-     * may then travel in clear.  Never set for a cloud provider. */
+    /* Set only for an Ollama host on the LAN, which speaks plain HTTP: the
+     * token above may then travel in clear.  Never set for a cloud provider. */
     bool allow_plain_token;
     const char *api_key_header;
     const char *api_key;

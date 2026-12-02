@@ -46,8 +46,6 @@ void test_http_parser(void);
 void test_ollama_provider(void);
 void test_deepseek_provider(void);
 void test_openai_compat(void);
-void test_claude_provider(void);
-void test_gemini_provider(void);
 void test_cloud_provider(void);
 void test_http_tls(void);
 void test_tls_trust(void);
@@ -69,6 +67,8 @@ void test_bt_name(void);
 void test_text_edit(void);
 void test_calc_vars(void);
 void test_script(void);
+void test_console(void);
+void test_agent_tools(void);
 
 int main(void) {
     test_json_stream();
@@ -76,8 +76,6 @@ int main(void) {
     test_ollama_provider();
     test_deepseek_provider();
     test_openai_compat();
-    test_claude_provider();
-    test_gemini_provider();
     test_cloud_provider();
     test_http_tls();
     test_tls_trust();
@@ -99,6 +97,8 @@ int main(void) {
     test_text_edit();
     test_calc_vars();
     test_script();
+    test_console();
+    test_agent_tools();
 
     printf("%d checks, %d failures\n", g_tests_run, g_tests_failed);
     return g_tests_failed == 0 ? 0 : 1;

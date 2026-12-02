@@ -452,9 +452,9 @@ void ui_show_help_page(const char* title, const char* const* lines, int count) {
 /* The settings that belong to the device, not to a mode: opened with F10 from
  * any mode.  Whatever it draws over is repainted when it closes. */
 void ui_show_global_menu(void) {
-    enum { ROW_WIFI, ROW_SCRIPT, ROW_BEEPS, ROW_BT_NAME, ROW_BOOTLOADER };
-    const char *labels[5];
-    int rows[5], count, sel = 0;
+    enum { ROW_WIFI, ROW_SCRIPT, ROW_REPL, ROW_BEEPS, ROW_BT_NAME, ROW_BOOTLOADER };
+    const char *labels[6];
+    int rows[6], count, sel = 0;
     char beeps[24], btname[UI_LIST_MENU_W];
 
     while (1) {
@@ -464,6 +464,7 @@ void ui_show_global_menu(void) {
         labels[count] = " Wi-Fi settings "; rows[count++] = ROW_WIFI;
 #endif
         labels[count] = " Run script "; rows[count++] = ROW_SCRIPT;
+        labels[count] = " Lua console "; rows[count++] = ROW_REPL;
         labels[count] = beeps; rows[count++] = ROW_BEEPS;
 #if COYOTE_HAS_BT
         snprintf(btname, sizeof(btname), " Bluetooth name: %s ", bt_name_get());
@@ -477,6 +478,7 @@ void ui_show_global_menu(void) {
         if (sel < 0) break;
         if (rows[sel] == ROW_BEEPS) sound_set_enabled(!sound_is_enabled());
         else if (rows[sel] == ROW_SCRIPT) script_mode_run_menu();
+        else if (rows[sel] == ROW_REPL) script_mode_repl();
 #ifndef COYOTE_NO_AI
         else if (rows[sel] == ROW_WIFI) chat_mode_show_wifi_settings();
 #endif
