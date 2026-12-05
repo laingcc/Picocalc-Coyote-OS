@@ -55,8 +55,9 @@ bool text_edit_copy(text_edit_t *e);
  * or when it would not fit. */
 bool text_edit_paste(text_edit_t *e);
 
-/* Move to the next occurrence of needle after the cursor, wrapping round. */
-bool text_edit_find(text_edit_t *e, const char *needle);
+/* Search forward from the cursor (or just after it when repeating), wrapping
+ * at the end of the document. */
+bool text_edit_find(text_edit_t *e, const char *needle, bool repeat);
 
 /* Where character `index` sits (index == len is the end); the screen row and
  * column, counting from the top of the document. */

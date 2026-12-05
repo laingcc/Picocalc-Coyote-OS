@@ -182,18 +182,21 @@ bool text_edit_paste(text_edit_t *e) {
     return e->clip_len > 0u && insert_bytes(e, e->clip, e->clip_len);
 }
 
-bool text_edit_find(text_edit_t *e, const char *needle) {
+bool text_edit_find(text_edit_t *e, const char *needle, bool repeat) {
     size_t n = strlen(needle);
 
     if (n == 0u || n > e->len) return false;
-    for (size_t step = 1u; step <= e->len; step++) {
-        size_t at = (e->cursor + step) % e->len;
+    size_t at = e->cursor;
+    if (repeat && at < e->len) at++;
+    for (size_t checked = 0u; checked < e->len; checked++) {
+        if (at == e->len) at = 0u;
         if (at + n <= e->len && memcmp(&e->text[at], needle, n) == 0) {
             e->cursor = at;
             e->mark = -1;
             e->goal_col = -1;
             return true;
         }
+        at++;
     }
     return false;
 }
