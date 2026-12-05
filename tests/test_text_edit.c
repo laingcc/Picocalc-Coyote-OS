@@ -98,12 +98,25 @@ void test_text_edit(void) {
     e.clip_len = 5; memcpy(e.clip, "12345", 5);
     CHECK(!text_edit_paste(&e));
 
-    /* Search wraps round and is repeatable. */
+    /* A new search includes the cursor; repeat advances and wraps. */
     e = make("foo bar foo baz");
-    CHECK(text_edit_find(&e, "foo") && e.cursor == 8);
-    CHECK(text_edit_find(&e, "foo") && e.cursor == 0);
-    CHECK(!text_edit_find(&e, "qux"));
-    CHECK(!text_edit_find(&e, ""));
+    CHECK(text_edit_find(&e, "foo", false) && e.cursor == 0);
+    CHECK(text_edit_find(&e, "foo", true) && e.cursor == 8);
+    CHECK(text_edit_find(&e, "foo", true) && e.cursor == 0);
+    CHECK(!text_edit_find(&e, "qux", false) && e.cursor == 0);
+    CHECK(!text_edit_find(&e, "", false));
+
+    /* The end cursor is already past the last character: do not skip byte 0. */
+    e = make("aaa");
+    e.cursor = e.len;
+    CHECK(text_edit_find(&e, "a", true) && e.cursor == 0);
+    e.cursor = e.len;
+    CHECK(text_edit_find(&e, "a", false) && e.cursor == 0);
+    CHECK(!text_edit_find(&e, "aaaa", false));
+    e = make("aba");
+    CHECK(!text_edit_find(&e, "aa", true)); /* no match across the boundary */
+    e = make("");
+    CHECK(!text_edit_find(&e, "a", true));
 
     /* Paging moves by rows. */
     e = make("a\nb\nc\nd\ne");

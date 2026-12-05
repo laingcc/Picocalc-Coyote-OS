@@ -179,9 +179,11 @@ static void search(void) {
     char term[SEARCH_MAX];
 
     strcpy(term, last_search);
-    if (!ui_show_input_dialog(" SEARCH ", term, sizeof(term), UI_INPUT_ANY_CHAR)) return;
+    if (!ui_show_input_dialog(" SEARCH ", term, sizeof(term), UI_INPUT_ANY_CHAR) ||
+        term[0] == '\0') return;
+    bool repeat = strcmp(term, last_search) == 0;
     strcpy(last_search, term);
-    if (!text_edit_find(&doc, term)) ui_show_notice("Not found");
+    if (!text_edit_find(&doc, term, repeat)) ui_show_notice("Not found");
 }
 
 /* Blink the cursor while idle. */
